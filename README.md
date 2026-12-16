@@ -151,7 +151,7 @@ uv run pytest -q                                   # 31 tests: gates, certificat
 uv run python scripts/demo_e2e.py                  # scripted lifecycle, no LLM
 uv run ceh conform --sims 1000                     # statistical acceptance tests; certifies the components
 uv run ceh simulate --scenario rollout_waves       # register a sealed synthetic dataset (~/.ceh)
-uv run streamlit run src/ceh/ui/app.py             # read-only trace UI: input, every step, checks, results, brief
+uv run streamlit run src/ceh/ui/app.py             # read-only trace UI: input, conversation, every step, checks, results, brief
 claude                                             # open Claude Code here; approve the `ceh` MCP server
 > Our sellers have been using the AI assistant since last year. How much is it helping them?
 ```

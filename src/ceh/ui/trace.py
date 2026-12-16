@@ -116,20 +116,23 @@ def describe(entry: dict[str, Any]) -> Step:
 
 def plan_entries(ledger: list[dict[str, Any]], rec: PlanRecord) -> list[dict[str, Any]]:
     """Ledger entries for one plan, plus the plan-less agent steps just before it was drafted
-    (reading the dataset, rejected drafts)."""
-    created = _ts(rec.created_at)
-    earlier_drafts = [_ts(e["ts"]) for e in ledger
-                      if e["action"] == "draft_plan" and e.get("plan_id") != rec.plan_id and _ts(e["ts"]) <= created]
-    start = max([created - _PRELUDE_WINDOW, *earlier_drafts])
-    out = []
-    for e in ledger:
-        if e.get("plan_id") == rec.plan_id:
-            out.append(e)
-        elif e.get("plan_id") is None and e["action"] in _PRELUDE_ACTIONS and start <= _ts(e["ts"]) <= created:
-            if e["action"] == "describe_dataset" and e["payload"].get("dataset_id") != rec.plan.dataset_id:
-                continue
-            out.append(e)
-    return out
+    (reading the dataset, rejected drafts).
+
+    The prelude is bounded by ledger *order*, not timestamps: it is what came after the previous plan's
+    draft and before this one's. Timestamps have one-second resolution, so two plans drafted in the same
+    second would otherwise share each other's rejected drafts."""
+    mine = [i for i, e in enumerate(ledger) if e.get("plan_id") == rec.plan_id]
+    if not mine:
+        return []
+    first = next((i for i in mine if ledger[i]["action"] == "draft_plan"), mine[0])
+    prev = max((i for i, e in enumerate(ledger[:first]) if e["action"] == "draft_plan"), default=-1)
+    earliest = _ts(rec.created_at) - _PRELUDE_WINDOW
+    prelude = [i for i in range(prev + 1, first)
+               if ledger[i].get("plan_id") is None and ledger[i]["action"] in _PRELUDE_ACTIONS
+               and _ts(ledger[i]["ts"]) >= earliest
+               and not (ledger[i]["action"] == "describe_dataset"
+                        and ledger[i]["payload"].get("dataset_id") != rec.plan.dataset_id)]
+    return [ledger[i] for i in sorted(prelude + mine)]
 
 
 def plan_trace(svc: Service, rec: PlanRecord) -> list[Step]:

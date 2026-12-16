@@ -2,35 +2,9 @@
 
 from pathlib import Path
 
-import pytest
-
-from ceh import mcp_server
-from ceh.harness.rules import ContractViolation
 from ceh.ui import trace as T
 
 APP = Path(__file__).resolve().parents[1] / "src" / "ceh" / "ui" / "app.py"
-
-
-@pytest.fixture
-def full_run(svc, owner, plan, monkeypatch):
-    """One plan through the whole lifecycle, with a rejected draft and a gate block on the way."""
-    monkeypatch.setattr(mcp_server, "_svc", svc)
-    svc.describe_dataset(plan["dataset_id"])
-    with pytest.raises(ContractViolation):
-        svc.draft_plan({**plan, "primary_metric": "activities"})
-    rec = svc.draft_plan(plan)
-    pid = rec.plan_id
-    blocked = mcp_server._guard("estimate", pid, svc.estimate, pid)
-    assert blocked["blocked"] and blocked["next_actor"] == "human"
-    early = svc.load(pid)
-    svc.approve(pid, owner)
-    chk = svc.run_checks(pid)
-    svc.confirm_health(pid, owner, assumptions=[a["id"] for a in chk["untestable_assumptions_for_owner"]])
-    svc.estimate(pid)
-    svc.refute(pid)
-    svc.build_report(pid)
-    svc.decide(pid, owner, "scale", "test")
-    return svc, pid, early
 
 
 def test_trace_shows_blocks_signoffs_and_prelude(full_run):
@@ -42,6 +16,20 @@ def test_trace_shows_blocks_signoffs_and_prelude(full_run):
     assert [s.action for s in steps if s.blocked] == ["contract_violation", "gate_blocked"]
     assert [s.action for s in steps if s.actor == "human"] == ["approve", "confirm_health", "decide"]
     assert "activity" in steps[1].detail
+
+
+def test_two_plans_in_the_same_second_keep_their_own_prelude(full_run, plan):
+    svc, pid, _ = full_run
+    from ceh.harness.rules import ContractViolation
+
+    try:
+        svc.draft_plan({**plan, "primary_metric": "activities"})
+    except ContractViolation:
+        pass
+    second = svc.draft_plan(plan).plan_id
+    for p in (pid, second):
+        steps = T.plan_trace(svc, svc.load(p))
+        assert [s.action for s in steps].count("contract_violation") == 1, p
 
 
 def test_progress_and_locking(full_run):
@@ -68,9 +56,10 @@ def test_app_renders_all_tabs(full_run, monkeypatch):
     monkeypatch.setenv("CEH_HOME", str(svc.home))
     at = AppTest.from_file(str(APP), default_timeout=60).run()
     assert not at.exception, at.exception
-    assert len(at.tabs) == 6
+    assert len(at.tabs) == 7
     body = " ".join(m.value for m in at.markdown)
     assert pid in body and "BLOCKED" in body
+    assert any("No session transcript" in i.value for i in at.info)
 
 
 def test_app_without_plans(svc, monkeypatch):

@@ -17,7 +17,6 @@ from pathlib import Path
 import altair as alt
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 from ceh.brief import CHECK_PLAIN, _money
 from ceh.components.estimators import roi
@@ -26,6 +25,7 @@ from ceh.harness.designs import DESIGNS
 from ceh.harness.registry import CHECKS, ESTIMATORS, REFUTERS
 from ceh.harness.service import Service, ceh_home
 from ceh.report import assess
+from ceh.ui import conversation as C
 from ceh.ui import trace as T
 
 st.set_page_config(page_title="Causal Experiment Harness · Trace", page_icon="🧭", layout="wide")
@@ -64,6 +64,32 @@ if not (home_path / "ledger.jsonl").exists():
 follow = st.sidebar.toggle("Follow latest plan", value=True, key="follow",
                            help="Switch to the newest plan automatically, for watching a live session.")
 live = st.sidebar.toggle("Live refresh (every 3s)", value=False, key="live")
+transcript_override = st.sidebar.text_input(
+    "Session transcript (.jsonl, optional)", value="", key="transcript",
+    help="Leave empty to use the newest Claude Code session for this project that mentions the plan.")
+
+
+@st.cache_data(show_spinner=False)
+def _parse_cached(path: str, mtime: float) -> list[C.Turn]:
+    return C.parse(Path(path))
+
+
+@st.cache_data(show_spinner=False)
+def _find_cached(plan_id: str, files: tuple[tuple[str, float], ...]) -> str | None:
+    hit = C.find_for_plan(plan_id, [Path(f) for f, _ in files])
+    return str(hit) if hit else None
+
+
+def _transcript(rec: PlanRecord) -> tuple[Path | None, list[C.Turn]]:
+    if transcript_override.strip():
+        p = Path(transcript_override.strip()).expanduser()
+    else:
+        files = C.candidate_files(Path.cwd(), extra_dirs=[home_path])
+        found = _find_cached(rec.plan_id, tuple((str(f), f.stat().st_mtime) for f in files))
+        p = Path(found) if found else None
+    if p is None or not p.exists():
+        return None, []
+    return p, _parse_cached(str(p), p.stat().st_mtime)
 
 
 def _svc() -> Service:
@@ -163,16 +189,32 @@ def tab_input(svc: Service, rec: PlanRecord) -> None:
              f"Decision by: {rec.decision.by if rec.decision else '—'}")
 
 
-def tab_trace(svc: Service, rec: PlanRecord) -> None:
+def _why_and_how(link: C.Link) -> None:
+    if link.why:
+        st.markdown("**Why: the agent's reasoning before the call**")
+        st.markdown("\n".join("> " + line for line in link.why.splitlines()))
+    st.markdown(f"**How: tool call** `{link.tool.tool}`")
+    st.json(link.tool.input, expanded=False)
+    st.markdown("**Tool output (from the engine)**")
+    if isinstance(link.tool.output, (dict, list)):
+        st.json(link.tool.output, expanded=False)
+    else:
+        st.code(str(link.tool.output or ""), language=None)
+
+
+def tab_trace(svc: Service, rec: PlanRecord, turns: list[C.Turn]) -> None:
     steps = T.plan_trace(svc, rec)
+    links = C.link_steps(steps, turns)
     n_block = sum(s.blocked for s in steps)
     n_human = sum(s.actor == "human" for s in steps)
-    c = st.columns(3)
+    c = st.columns(4)
     c[0].metric("Steps recorded", len(steps))
     c[1].metric("Blocked attempts", n_block)
     c[2].metric("Human sign-offs", n_human)
-    st.caption("From the hash-chained ledger. 🤖 agent · 👤 human (terminal) · ⚙️ admin · ⛔ blocked")
-    for s in steps:
+    c[3].metric("Steps with agent reasoning", len(links))
+    st.caption("From the hash-chained ledger. 🤖 agent · 👤 human (terminal) · ⚙️ admin · ⛔ blocked. "
+               "Agent steps are linked to the session transcript for the why and how.")
+    for i, s in enumerate(steps):
         with st.container(border=True):
             left, right = st.columns([1, 9])
             left.markdown(f"`{s.time}`  \n{s.icon} {s.actor}")
@@ -183,8 +225,63 @@ def tab_trace(svc: Service, rec: PlanRecord) -> None:
                 right.markdown(f"**{s.title}**")
                 if s.detail:
                     right.caption(s.detail)
+            if i in links:
+                with right.expander("Why and how", expanded=s.blocked):
+                    _why_and_how(links[i])
             with right.expander("Ledger entry"):
                 st.json(s.payload, expanded=False)
+
+
+def _tool_line(t: C.Turn) -> None:
+    label = f"`{t.tool}`" + (" · harness tool" if t.mcp else "")
+    if t.blocked_by:
+        who = {"contract": "contract rules", "gate": "lifecycle gate", "guard": "hook guard"}[t.blocked_by]
+        st.markdown(f"🔧 {label} :red-background[**BLOCKED by {who}**]")
+        st.markdown(f":red[{t.reason}]")
+    elif t.is_error:
+        st.markdown(f"🔧 {label} :orange[error]")
+    else:
+        st.markdown(f"🔧 {label}")
+    with st.expander("Input and output"):
+        st.json(t.input, expanded=False)
+        if isinstance(t.output, (dict, list)):
+            st.json(t.output, expanded=False)
+        else:
+            st.code(str(t.output or ""), language=None)
+
+
+def tab_conversation(path: Path | None, turns: list[C.Turn]) -> None:
+    if path is None:
+        st.info("No session transcript mentions this plan yet. Claude Code sessions for this project are found "
+                "automatically; you can also give a .jsonl path in the sidebar.")
+        return
+    if C.is_sample(path):
+        st.warning("**Scripted sample**, generated by `scripts/sample_transcript.py` to preview this view. "
+                   "It is not a recording of an agent session.")
+    st.caption(f"Source: `{path.name}`")
+    harness_only = st.toggle("Harness tools only", value=False, key="harness_only",
+                             help="Hide file reads, shell commands and other tools that are not ceh MCP tools.")
+    i = 0
+    while i < len(turns):
+        t = turns[i]
+        if t.kind == "user":
+            with st.chat_message("user"):
+                st.caption(t.time)
+                st.markdown(t.text)
+            i += 1
+            continue
+        with st.chat_message("assistant"):
+            st.caption(t.time)
+            while i < len(turns) and turns[i].kind != "user":
+                u = turns[i]
+                if u.kind == "agent":
+                    st.markdown(u.text)
+                elif u.kind == "thinking":
+                    with st.expander("Reasoning"):
+                        st.markdown(u.text)
+                elif u.kind == "tool" and (u.mcp or not harness_only or u.blocked_by == "guard"):
+                    _tool_line(u)
+                i += 1
 
 
 def tab_checks(rec: PlanRecord) -> None:
@@ -301,7 +398,8 @@ def tab_brief(rec: PlanRecord) -> None:
     if not html:
         st.info("The executive brief is rendered after the refutation tests, from stored results only.")
         return
-    components.html(html, height=1500, scrolling=True)
+    # Trusted content: rendered by the harness from stored engine results, with all text escaped.
+    st.iframe(html, height=1500)
     md = T.report_md(rec)
     if md:
         with st.expander("Technical report (for the data scientist)"):
@@ -361,26 +459,38 @@ def page() -> None:
         rec = plans[0] if follow or picked is None else next((r for r in plans if r.plan_id == picked), plans[0])
     st.title("🧭 Causal Experiment Harness")
     if rec is None:
-        no_plan_view(svc)
-        tab_architecture(svc, None)
+        tabs = st.tabs(["Conversation", "Activity", "Architecture"])
+        with tabs[0]:
+            # Before a plan exists (framing, design choice), follow the newest session for this project.
+            p = Path(transcript_override.strip()).expanduser() if transcript_override.strip() else next(
+                iter(C.candidate_files(Path.cwd(), extra_dirs=[home_path])), None)
+            tab_conversation(p if p and p.exists() else None,
+                             _parse_cached(str(p), p.stat().st_mtime) if p and p.exists() else [])
+        with tabs[1]:
+            no_plan_view(svc)
+        with tabs[2]:
+            tab_architecture(svc, None)
         return
     st.markdown(f"### {rec.plan.title}  \n`{rec.plan_id}` · dataset `{rec.plan.dataset_id}`")
     chips(rec)
     status = svc.status(rec.plan_id)
     who = "👤 owner, in the terminal" if status["next_actor"] == "human" else "🤖 agent"
     st.caption(f"**Next step** ({who}): {status['next_step']}")
-    tabs = st.tabs(["Input", "Trace", "Checks", "Results", "Brief", "Architecture"])
+    tpath, turns = _transcript(rec)
+    tabs = st.tabs(["Input", "Conversation", "Trace", "Checks", "Results", "Brief", "Architecture"])
     with tabs[0]:
         tab_input(svc, rec)
     with tabs[1]:
-        tab_trace(svc, rec)
+        tab_conversation(tpath, turns)
     with tabs[2]:
-        tab_checks(rec)
+        tab_trace(svc, rec, turns)
     with tabs[3]:
-        tab_results(svc, rec)
+        tab_checks(rec)
     with tabs[4]:
-        tab_brief(rec)
+        tab_results(svc, rec)
     with tabs[5]:
+        tab_brief(rec)
+    with tabs[6]:
         tab_architecture(svc, rec)
 
 
