@@ -147,7 +147,7 @@ wasn't targeted, and the better answer is a randomized rollout next quarter (roa
 
 ```bash
 uv sync
-uv run pytest -q                                   # 25 tests: gates, certification, guard modes, stats
+uv run pytest -q                                   # 31 tests: gates, certification, guard modes, stats
 uv run python scripts/demo_e2e.py                  # scripted lifecycle, no LLM
 uv run ceh conform --sims 1000                     # statistical acceptance tests; certifies the components
 uv run ceh simulate --scenario rollout_waves       # register a sealed synthetic dataset (~/.ceh)
