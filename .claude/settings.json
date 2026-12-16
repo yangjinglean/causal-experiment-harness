@@ -1,0 +1,44 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__ceh__get_metric_catalog",
+      "mcp__ceh__list_designs",
+      "mcp__ceh__recommend_design",
+      "mcp__ceh__list_datasets",
+      "mcp__ceh__describe_dataset",
+      "mcp__ceh__plan_status",
+      "mcp__ceh__get_results"
+    ],
+    "deny": [
+      "Read(~/.ceh/**)",
+      "Edit(~/.ceh/**)",
+      "Write(~/.ceh/**)",
+      "Edit(.claude/**)",
+      "Write(.claude/**)",
+      "Bash(ceh approve:*)",
+      "Bash(ceh confirm-health:*)",
+      "Bash(ceh override:*)",
+      "Bash(ceh decide:*)",
+      "Bash(ceh truth:*)",
+      "Bash(uv run ceh approve:*)",
+      "Bash(uv run ceh confirm-health:*)",
+      "Bash(uv run ceh override:*)",
+      "Bash(uv run ceh decide:*)",
+      "Bash(uv run ceh truth:*)"
+    ]
+  },
+  "enabledMcpjsonServers": ["ceh"],
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\""
+          }
+        ]
+      }
+    ]
+  }
+}

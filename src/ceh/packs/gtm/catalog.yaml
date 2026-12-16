@@ -1,0 +1,30 @@
+# GTM metric catalog (LOCKED: owned by the metrics team, not editable by the agent).
+# Tier decides what a metric may be used for. Only business or surrogate metrics can be primary.
+metrics:
+  - name: bookings_k
+    column: bookings_k
+    tier: business
+    unit: "$k per seller-quarter"
+    description: Closed-won bookings. Lags pipeline by about 2 quarters.
+    maturity_lag_quarters: 2
+  - name: pipeline_k
+    column: pipeline_k
+    tier: surrogate
+    unit: "$k per seller-quarter"
+    description: Qualified pipeline created. Leading indicator of bookings.
+    maturity_lag_quarters: 0
+  - name: activities
+    column: activities
+    tier: activity
+    unit: "count per seller-quarter"
+    description: Emails + calls + sequences logged. AI drafting inflates this directly.
+  - name: reply_rate
+    column: reply_rate
+    tier: quality
+    unit: "share of outbound touches with a reply"
+    description: Customer-experience guardrail. Generic AI copy can lower it.
+  - name: inbound_leads
+    column: inbound_leads
+    tier: control
+    unit: "count per seller-quarter"
+    description: Marketing-routed inbound leads. A seller AI tool cannot plausibly move it (negative control).

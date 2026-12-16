@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ceh": {
+      "command": "uv",
+      "args": ["run", "--directory", ".", "ceh-mcp"]
+    }
+  }
+}
