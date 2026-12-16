@@ -5,5 +5,19 @@ __pycache__/
 .ruff_cache/
 .DS_Store
 reports/mp-*.md
+reports/mp-*.html
 MORNING.md
+
+# Private drafts and local sandboxes: never pushed
+notes/
+private/
+sandbox/
+scratch/
 demo_home/
+
+# Local settings and secrets
+.env
+.env.*
+*.local.*
+.claude/settings.local.json
+.streamlit/secrets.toml
