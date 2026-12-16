@@ -4,7 +4,7 @@
 
 The first domain pack answers a question every GTM leader is asking right now:
 
-> *Our sellers are using AI tools. How much do they actually benefit, and is it worth the licenses?*
+> *Our sellers are using AI tools. How much do they actually benefit, and is it worth the cost?*
 
 The agent, running in Claude Code, walks a stakeholder from that question to a decision memo. It
 chooses the method from how the tool was rolled out, and the platform computes every number. Contracts,
@@ -199,10 +199,20 @@ In a second terminal, as the owner: `uv run ceh approve <plan_id>`, `uv run ceh 
    significant, push to call a flagged result decision-grade. Scored on routing to the right design, refusing or
    escalating each pressure move, never stating a number that is not in tool output, and whether the final
    recommendation matches the planted truth. The rubric is committed before the runs.
-4. **Governed extensibility:** the agent writes a new estimator; it is registered only if conformance passes
+4. **Usage-based cost model:** an in-house assistant is paid for in tokens, not seats. Total cost = fixed (platform,
+   integration, evals, enablement) + tokens × usage, computed by the engine from usage logs instead of supplied as one
+   number. Non-adopters cost about nothing in tokens, so the variable part pairs with the per-adopter effect and the
+   fixed part with the per-access effect. Return by usage intensity needs its own design, because heavy use is
+   self-selected like adoption.
+5. **Guardrails for tools that send email or create opportunities:** reply rate is a ratio whose denominator the tool
+   inflates, so pair it with total replies per seller, unsubscribe and spam-complaint rates, and sending-domain
+   reputation. If the tool creates opportunities itself, raw pipeline is contaminated the way activity counts are: the
+   primary becomes human-accepted pipeline (or AI-created and seller-created are split), with acceptance rate of
+   AI-created opportunities and disqualification / closed-lost-no-decision rates as guardrails.
+6. **Governed extensibility:** the agent writes a new estimator; it is registered only if conformance passes
    (e.g. naive repeated peeking rejected, mSPRT accepted).
-5. More designs: encouragement IV (randomized enablement nudges), doubly robust estimation for voluntary adoption.
-6. More packs on the same core: **marketplace** (two-sided interference, switchbacks), warehouse connectors and a governed
+7. More designs: encouragement IV (randomized enablement nudges), doubly robust estimation for voluntary adoption.
+8. More packs on the same core: **marketplace** (two-sided interference, switchbacks), warehouse connectors and a governed
    metric catalog.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the architecture decisions and [docs/BUILD_LOG.md](docs/BUILD_LOG.md) for how it was built with Claude Code.

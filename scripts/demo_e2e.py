@@ -33,8 +33,8 @@ print("dataset:", json.dumps(svc.describe_dataset(ds)["rollout_schedule"]))
 
 base = dict(
     title="Do sellers benefit from the AI assistant?",
-    question="Sellers are using the AI assistant. How much does it help them, and is it worth the licenses?",
-    decision="Scale AI assistant licenses to all sellers in 2027, hold, or iterate on enablement",
+    question="Sellers are using the AI assistant. How much does it help them, and is it worth the cost?",
+    decision="Scale the AI assistant to all sellers in 2027, hold, or iterate on enablement",
     dataset_id=ds, design="staggered_rollout", owner="Demo Owner",
     guardrails=[{"metric": "reply_rate", "non_inferiority_margin": -0.01}],
     roi={"win_rate": 0.25, "gross_margin": 0.7, "license_cost_per_seller_quarter_k": 0.3},

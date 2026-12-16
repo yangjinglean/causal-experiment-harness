@@ -69,7 +69,7 @@ def render(rec: PlanRecord, catalog: dict[str, MetricSpec], design: DesignSpec, 
         L.append(f"- **Biased estimate, do not use for the decision:** {_ci(prim)} {p.primary_metric} per "
                  f"seller-quarter{rel}. The design's assumptions failed, so this mixes the AI effect with "
                  f"pre-existing differences between teams.")
-        L.append("- **Recommended next step:** do not size licenses from this. Either drop the affected waves "
+        L.append("- **Recommended next step:** do not size the rollout or its budget from this. Either drop the affected waves "
                  "(logged as a deviation) or run a randomized rollout by manager team next quarter.")
     else:
         L.append(f"- **Effect of giving a team access to the AI assistant:** {_ci(prim)} {p.primary_metric} per "
@@ -87,8 +87,9 @@ def render(rec: PlanRecord, catalog: dict[str, MetricSpec], design: DesignSpec, 
                 wr, p.roi.gross_margin, p.roi.license_cost_per_seller_quarter_k)
         conv = f"a {p.roi.win_rate:.0%} win rate and " if prim_tier == "surrogate" else ""
         L.append(f"- **Business case:** at {conv}{p.roi.gross_margin:.0%} gross margin, "
-                 f"each $1 of license cost (${p.roi.license_cost_per_seller_quarter_k * 1000:,.0f} per seller-"
-                 f"quarter) returns about **${r['point']:.1f}** in gross profit (range ${r['low']:.1f} to "
+                 f"each $1 of all-in tool cost (tokens + platform, "
+                 f"${p.roi.license_cost_per_seller_quarter_k * 1000:,.0f} per seller with access per quarter) "
+                 f"returns about **${r['point']:.1f}** in gross profit (range ${r['low']:.1f} to "
                  f"${r['high']:.1f}). Caveat: assumes AI-sourced pipeline converts at the average win rate; "
                  f"verify with bookings once they mature.")
     L.append("")

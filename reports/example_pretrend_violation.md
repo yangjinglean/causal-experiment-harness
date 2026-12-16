@@ -1,7 +1,7 @@
 # Do sellers benefit from the AI assistant?
 
-> **Question:** Sellers are using the AI assistant. How much does it help them, and is it worth the licenses?  
-> **Decision it informs:** Scale AI assistant licenses to all sellers in 2027, hold, or iterate on enablement  
+> **Question:** Sellers are using the AI assistant. How much does it help them, and is it worth the cost?  
+> **Decision it informs:** Scale the AI assistant to all sellers in 2027, hold, or iterate on enablement  
 > Plan `mp-9350d5` v1 · hash `7b901d1edfa1` · data `d81d39f80a3a` · approved by **Demo Owner** · health confirmed by **Demo Owner** · synthetic data
 
 > [!WARNING]
@@ -10,7 +10,7 @@
 ## Answer
 
 - **Biased estimate, do not use for the decision:** $100.9k (95% CI $82.6k to $119.1k) pipeline_k per seller-quarter, +21.7% of the pre-access level. The design's assumptions failed, so this mixes the AI effect with pre-existing differences between teams.
-- **Recommended next step:** do not size licenses from this. Either drop the affected waves (logged as a deviation) or run a randomized rollout by manager team next quarter.
+- **Recommended next step:** do not size the rollout or its budget from this. Either drop the affected waves (logged as a deviation) or run a randomized rollout by manager team next quarter.
 
 ## What this does *not* say
 

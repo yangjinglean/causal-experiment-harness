@@ -63,7 +63,7 @@ def recommend(rec: PlanRecord, catalog: dict[str, MetricSpec]) -> dict[str, Any]
     metric = _name(p.primary_metric)
     if not a["decision_grade"]:
         return {"verdict": "Do not decide from this analysis", "tone": "critical",
-                "lines": ["Do not size licenses from these numbers.",
+                "lines": ["Do not size the rollout or its budget from these numbers.",
                           ("Next step: re-run on the waves whose pre-access trends match (logged as a deviation), "
                            "or randomize next quarter's rollout by manager team so the comparison is fair by "
                            "design.")]}
@@ -77,10 +77,12 @@ def recommend(rec: PlanRecord, catalog: dict[str, MetricSpec]) -> dict[str, Any]
     if prim["ci_low"] > 0:
         if r is None or r["low"] >= 1:
             verdict, tone = "Scale", "good"
-            lines.append(f"The tool raises {metric}, and even the low end of the range pays for the licenses.")
+            lines.append(f"The tool raises {metric}, and even the low end of the range pays for the tool's all-in cost "
+                         f"(tokens + platform).")
         else:
             verdict, tone = "Scale in stages", "warning"
-            lines.append(f"The tool raises {metric}, but the low end of the range does not cover license cost. "
+            lines.append(f"The tool raises {metric}, but the low end of the range does not cover the tool's all-in cost "
+                         f"(tokens + platform). "
                          f"Expand wave by wave and re-check once bookings mature.")
     elif prim["ci_high"] < 0:
         verdict, tone = "Stop and investigate", "critical"
@@ -93,7 +95,7 @@ def recommend(rec: PlanRecord, catalog: dict[str, MetricSpec]) -> dict[str, Any]
         if ad < 0.8:
             lines.append(f"Adoption is the lever: only {ad:.0%} of sellers with access use it. Each extra active "
                          f"user is worth about {_money(est['per_adopter']['estimate'])} {metric} per quarter, "
-                         f"so enablement is likely worth funding alongside licenses.")
+                         f"so enablement is likely worth funding alongside the rollout.")
     segs = [s for s in est.get("segments", []) if s["ci_low"] > 0]
     if len(segs) >= 2:
         top = max(segs, key=lambda s: s["estimate"])
@@ -307,7 +309,7 @@ def render_brief(rec: PlanRecord, catalog: dict[str, MetricSpec], design: Design
                           "of seller-quarters after access"))
         if rec_.get("roi"):
             r = rec_["roi"]
-            tiles.append(("Gross profit per $1 of license", f"${r['point']:.1f}",
+            tiles.append(("Gross profit per $1 of tool cost", f"${r['point']:.1f}",
                           f"range ${r['low']:.1f} to ${r['high']:.1f}"))
         for g in est.get("guardrails", []):
             e = g["effect"]
