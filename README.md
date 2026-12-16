@@ -31,8 +31,8 @@ catches this in 98% of simulated datasets and refuses to call the result decisio
 
 ## The idea: a domain harness
 
-This carries over a pattern from my AutoML work: **use the architecture as the guardrail.** The lifecycle is broken
-into abstract components with contracts the agent can't modify. Implementations behind them are configurable.
+The design follows MLOps lifecycle practice and component-based architecture (see [References](#references)):
+**use the architecture as the guardrail.** The lifecycle is broken into abstract components with contracts the agent can't modify. Implementations behind them are configurable.
 The same split applies to statistical inference, where an agent's main risk isn't crashing. It's the garden of
 forking paths: switching metrics, peeking early, picking the specification that looks good.
 

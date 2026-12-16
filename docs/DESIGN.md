@@ -10,8 +10,8 @@ Prompts alone don't prevent that.
 
 ## Principle: the architecture is the guardrail
 
-Borrowed from my AutoML harness work. The ML lifecycle there is broken into abstract components with
-contracts the agent cannot modify, while the implementations behind those contracts are configurable.
+Drawn from MLOps lifecycle practice and component-based architecture (see the README references). The lifecycle
+is broken into abstract components with contracts the agent cannot modify, while the implementations behind those contracts are configurable.
 Here the same split applies to inference:
 
 - **Locked harness** (`src/ceh/harness/`): what a valid measurement is. Plan schema, policy rules, the

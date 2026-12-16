@@ -5,7 +5,8 @@ that set the problem, the scope and the domain-harness principle. About 2,500 li
 
 ## Human decisions (scoping)
 - Lead with the GTM question "how much do sellers benefit from AI tools", then generalize.
-- Carry over the domain-harness pattern from AutoML work: locked contracts, configurable components, human gates.
+- Use a domain-harness pattern drawn from MLOps lifecycle practice and component-based architecture: locked contracts,
+  configurable components, human gates.
 - Start from industry-standard methods; ship a thin slice end to end rather than broad and half-done.
 
 ## What the conformance suite caught during the build
