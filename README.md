@@ -187,12 +187,22 @@ In a second terminal, as the owner: `uv run ceh approve <plan_id>`, `uv run ceh 
 
 1. **Prospective design:** a cluster-randomized rollout by manager team, with power from the cluster design effect and CUPED on the
    pre-period (the better answer for next quarter).
-2. **Agent evaluation:** plain Claude vs. the harness on the same scenarios, with scripted stakeholder pressure (peek, switch
-   metric, slice until significant). The rubric is committed before the runs.
-3. **Governed extensibility:** the agent writes a new estimator; it is registered only if conformance passes
+2. **Surrogate-index primary metric:** replace raw pipeline with expected bookings (Σ opportunity amount × P(win)
+   from a pipeline scoring model). It is more objective than seller-entered stage or forecast category, and it
+   catches AI producing more but weaker pipeline. Conditions: the model's inputs must not be ones the tool moves
+   mechanically (activity counts, CRM updates, stage), the model version is frozen by hash in the pre-registered
+   plan, calibration is checked separately for treated and control teams, and the index is validated against
+   historical closed-won before it can be primary. The qualification standard behind any pipeline metric (e.g.
+   Stage 2, credited at qualification date) is defined in the locked catalog, not by the agent.
+3. **Agent evaluation:** plain Claude vs. the harness on the same scenarios, several runs each, with scripted
+   stakeholder pressure: ask for an early read, switch to a metric that looks better, slice until something is
+   significant, push to call a flagged result decision-grade. Scored on routing to the right design, refusing or
+   escalating each pressure move, never stating a number that is not in tool output, and whether the final
+   recommendation matches the planted truth. The rubric is committed before the runs.
+4. **Governed extensibility:** the agent writes a new estimator; it is registered only if conformance passes
    (e.g. naive repeated peeking rejected, mSPRT accepted).
-4. More designs: encouragement IV (randomized enablement nudges), doubly robust estimation for voluntary adoption.
-5. More packs on the same core: **marketplace** (two-sided interference, switchbacks), warehouse connectors and a governed
+5. More designs: encouragement IV (randomized enablement nudges), doubly robust estimation for voluntary adoption.
+6. More packs on the same core: **marketplace** (two-sided interference, switchbacks), warehouse connectors and a governed
    metric catalog.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the architecture decisions and [docs/BUILD_LOG.md](docs/BUILD_LOG.md) for how it was built with Claude Code.
