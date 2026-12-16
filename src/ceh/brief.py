@@ -5,12 +5,15 @@ written by the LLM, and the same `assess()` decides whether the result is decisi
 flagged analysis gets a do-not-use banner and no recommendation, ROI or per-user number.
 
 The page has no external assets (inline SVG + a few lines of JS for tooltips), so it can be
-emailed, attached to a ticket, opened offline, or embedded in a Streamlit/Snowflake app later.
+emailed, attached to a ticket, opened offline, or embedded in a Streamlit/Snowflake app later. A theme
+(CEH_BRIEF_THEME, see THEMES) changes colours and type only; a themed page may load a web font and falls back
+to system fonts offline.
 """
 
 from __future__ import annotations
 
 import math
+import os
 from html import escape
 from typing import Any
 
@@ -266,7 +269,7 @@ def _status(ok: bool | None, label: str, detail: str = "") -> str:
 
 
 def render_brief(rec: PlanRecord, catalog: dict[str, MetricSpec], design: DesignSpec, meta: dict,
-                 siblings: list[dict] | None = None) -> str:
+                 siblings: list[dict] | None = None, theme: str | None = None) -> str:
     p, est = rec.plan, rec.estimates
     prim, nv = est["primary"], est["naive"]
     a = assess(rec)
@@ -279,9 +282,14 @@ def render_brief(rec: PlanRecord, catalog: dict[str, MetricSpec], design: Design
     # ---- header
     badge = ('<span class="pill good">✓ Decision-grade</span>' if grade
              else '<span class="pill critical">✕ Not decision-grade</span>')
+    # Before sign-off the header shows the pre-registered choice; after it, the owner's recorded decision.
+    if rec.decision:
+        dec = f'<span class="decided"><strong>Decision:</strong> {h(rec.decision.rationale)}</span>'
+    else:
+        dec = f'<span>Decision to make: {h(p.decision)}</span>'
     B.append(f'<header><div class="eyebrow">Executive brief · synthetic data · plan {h(rec.plan_id)} v{rec.version}</div>'
              f'<h1>{h(p.title)}</h1><p class="question">{h(p.question)}</p>'
-             f'<div class="meta">{badge}<span>Decision: {h(p.decision)}</span></div></header>')
+             f'<div class="meta">{badge}{dec}</div></header>')
 
     # ---- not decision-grade banner
     if not grade:
@@ -295,8 +303,8 @@ def render_brief(rec: PlanRecord, catalog: dict[str, MetricSpec], design: Design
     # ---- hero + KPI row
     if grade:
         rel = f"{prim['relative_pct']:+.1f}% vs. before access · " if prim.get("relative_pct") is not None else ""
-        B.append(f'<section class="hero"><div class="hero-label">Extra {h(metric)} per seller per quarter, from giving '
-                 f'a team access to the AI assistant</div><div class="hero-value">{h(_money(prim["estimate"], True))}</div>'
+        B.append(f'<section class="hero"><div class="hero-label">Incremental {h(metric)} per seller per quarter from '
+                 f'giving a team access to the AI assistant</div><div class="hero-value">{h(_money(prim["estimate"], True))}</div>'
                  f'<div class="hero-sub">{h(rel)}95% range {h(_money(prim["ci_low"]))} to {h(_money(prim["ci_high"]))}'
                  f' · {prim["n_treated_units"]:,} sellers with access, {prim["n_units"] - prim["n_treated_units"]:,} '
                  f'still waiting</div></section>')
@@ -321,13 +329,9 @@ def render_brief(rec: PlanRecord, catalog: dict[str, MetricSpec], design: Design
             f'<div class="tile-sub">{h(sub)}</div></div>' for lbl, v, sub in tiles) + "</section>")
 
     # ---- recommendation
-    B.append(f'<section class="rec {rec_["tone"]}"><div class="rec-kicker">Analyst recommendation · the owner decides'
+    B.append(f'<section class="rec {rec_["tone"]}"><div class="rec-kicker">Analyst recommendation · the analysis owner decides'
              f'</div><h2>{h(rec_["verdict"])}</h2><ul>' + "".join(f"<li>{h(x)}</li>" for x in rec_["lines"])
              + "</ul></section>")
-    if rec.decision:
-        d = rec.decision
-        B.append(f'<section class="decision"><strong>Decision recorded:</strong> {h(d.decision)} · by {h(d.by)} · '
-                 f'{h(str(d.at)[:10])}<div class="muted">{h(d.rationale)}</div></section>')
 
     # ---- causal vs naive
     pre_gap = (nv.get("detail") or {}).get("pre_access_gap")
@@ -456,14 +460,52 @@ def render_brief(rec: PlanRecord, catalog: dict[str, MetricSpec], design: Design
              + "".join(f"<li>{h(x)}</li>" for x in nots) + "</ul></section>")
 
     # ---- footer
-    appr = rec.approval.by if rec.approval else "-"
-    B.append(f'<footer><p><strong>Method.</strong> {h(design.summary)}</p><p>Plan {h(rec.plan_id)} v{rec.version} · '
-             f'plan hash {h(rec.plan_hash[:12])} · data {h((rec.data_hash or "")[:12])} · technical report hash '
-             f'{h((rec.report_hash or "")[:12])} · approved by {h(appr)} · health confirmed by {h(who)}. Every number '
-             f'on this page is computed by the platform from the approved plan; the AI agent writes none of them. '
-             f'Full detail, assumptions and audit trail: technical report {h(rec.plan_id)}.md.</p></footer>')
+    # Audit identifiers (plan, data and report hashes, sign-offs) live in the technical report, not here.
+    B.append(f'<footer><p><strong>Method.</strong> {h(design.summary)}</p></footer>')
 
-    return _PAGE.replace("{{TITLE}}", h(p.title)).replace("{{BODY}}", "\n".join(B))
+    return (_PAGE.replace("{{TITLE}}", h(p.title)).replace("{{THEME}}", theme_css(theme))
+            .replace("{{BODY}}", "\n".join(B)))
+
+
+# ------------------------------------------------------------------ themes
+# Presentation only: a theme overrides CSS variables and a few surfaces, never content. The harness renders
+# the brief without a theme argument, so the theme comes from CEH_BRIEF_THEME (set it before starting the
+# agent or the demo script); unknown names fall back to the default.
+
+THEMES: dict[str, str] = {
+    "default": "",
+    "snowflake": """
+.viz-root{--page:#F6F9FA;--surface:#FFFFFF;--ink:#000000;--ink2:#3d4f59;--grid:#e1ebef;--axis:#b4c9d3;
+--ring:rgba(20,86,120,.16);--causal:#145678;--selection:#2AB5E8;--naive:#8a9aa3;--wash:rgba(42,181,232,.10);
+--brand:#2AB5E8;--band:#145678;--hi:#FB9F37}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .viz-root{--page:#0b2a3b;--surface:#103a51;
+--ink:#FFFFFF;--ink2:#c3d9e4;--grid:#1d5270;--axis:#3d7491;--causal:#2AB5E8;--naive:#9fb1ba;--wash:rgba(42,181,232,.12)}}
+:root[data-theme="dark"] .viz-root{--page:#0b2a3b;--surface:#103a51;--ink:#FFFFFF;--ink2:#c3d9e4;--grid:#1d5270;
+--axis:#3d7491;--causal:#2AB5E8;--naive:#9fb1ba;--wash:rgba(42,181,232,.12)}
+body{font:16px/1.55 Overpass,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:820px;gap:18px}
+header,.hero{background:var(--band);color:#FFFFFF;border-radius:12px;border:0}
+header{padding:24px 26px}
+header .eyebrow,header .meta,.hero .hero-label,.hero .hero-sub{color:#d5e6ee}
+header .meta .decided{color:#FFFFFF;font-size:16px}
+header h1{font-size:30px}header .question{color:#FFFFFF}
+header .pill,header .pill.good,header .pill.critical{background:#FFFFFF;border:0}
+.hero{padding:22px 26px}.hero-label{font-size:16px}.hero-sub{font-size:14px}
+.hero-value{color:var(--hi);font-size:60px}
+section.card,.kpis{border-top:4px solid var(--brand)}
+.mark.causal,.mark.causal-hi{fill:var(--hi)}.sw.causal{background:var(--hi)}
+.tile-label,.tile-sub{font-size:13px}.tile-value{color:var(--causal);font-size:26px}
+h2{font-size:20px}.sub,.legend,.tick,.rowsub,.axis-title{font-size:13px}
+""",
+}
+
+
+def theme_css(theme: str | None = None) -> str:
+    name = (theme or os.environ.get("CEH_BRIEF_THEME") or "default").strip().lower()
+    css = THEMES.get(name, "")
+    if name == "snowflake":  # web font, falls back to system-ui offline
+        css = "@import url('https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap');" + css
+    return css
 
 
 _PAGE = """<!DOCTYPE html>
@@ -489,6 +531,7 @@ header h1{font-size:28px;line-height:1.2;margin:6px 0 4px}
 .eyebrow,.rec-kicker{font-size:12px;letter-spacing:.04em;text-transform:uppercase}
 .question{margin:0 0 10px;font-size:17px}
 .meta{display:flex;gap:12px;flex-wrap:wrap;align-items:center;color:var(--ink2);font-size:13px}
+.meta .decided{color:var(--ink);font-size:15px}
 .pill{border-radius:999px;padding:2px 10px;font-weight:600;font-size:13px;border:1px solid var(--ring)}
 .pill.good{color:var(--good-ink);background:var(--good-wash)}.pill.critical{color:var(--critical);background:var(--crit-wash)}
 section{background:var(--surface);border:1px solid var(--ring);border-radius:12px;padding:20px 22px}
@@ -504,7 +547,6 @@ h2{font-size:19px;margin:0 0 4px}
 .rec ul,.banner ul,section>ul{margin:6px 0 0;padding-left:20px}.rec li,.banner li{margin:4px 0}
 .banner.critical{background:var(--crit-wash);border-color:var(--critical)}
 .banner h2{color:var(--critical)}
-.decision{font-size:14px}
 svg{width:100%;height:auto;display:block;margin:6px 0 4px;font-family:inherit}
 .grid{stroke:var(--grid);stroke-width:1}.axis{stroke:var(--axis);stroke-width:1}
 .divider{stroke:var(--axis);stroke-width:1}.after-wash{fill:var(--wash)}
@@ -536,8 +578,12 @@ td,th{text-align:left;padding:4px 8px;border-bottom:1px solid var(--grid)}th{col
 footer{font-size:12px;color:var(--ink2);padding:0 4px}
 #tip{position:fixed;pointer-events:none;background:var(--surface);color:var(--ink);border:1px solid var(--ring);
 border-radius:8px;padding:6px 10px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.12);max-width:320px;display:none;z-index:9}
-@media print{.viz-root{padding:0}details{display:none}section{break-inside:avoid}}
-</style></head>
+@media print{.viz-root{padding:0;color-scheme:light}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+details,#tip{display:none}section,header{break-inside:avoid}
+body{zoom:.8}main{gap:12px;max-width:none}section{padding:14px 18px}.tile-value{white-space:nowrap}}
+@page{size:letter;margin:0.5in}
+</style>
+<style>{{THEME}}</style></head>
 <body><div class="viz-root"><main>
 {{BODY}}
 </main><div id="tip" role="tooltip"></div></div>

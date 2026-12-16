@@ -33,8 +33,9 @@ print("dataset:", json.dumps(svc.describe_dataset(ds)["rollout_schedule"]))
 
 base = dict(
     title="Do sellers benefit from the AI assistant?",
-    question="Sellers are using the AI assistant. How much does it help them, and is it worth the cost?",
-    decision="Scale the AI assistant to all sellers in 2027, hold, or iterate on enablement",
+    question=("Sellers are using the AI assistant. How much incremental business value does it generate, and is it "
+              "worth the cost?"),
+    decision="Scale the AI assistant to all sellers in 2027, hold at current teams, or improve enablement first",
     dataset_id=ds, design="staggered_rollout", owner="Demo Owner",
     guardrails=[{"metric": "reply_rate", "non_inferiority_margin": -0.01}],
     roi={"win_rate": 0.25, "gross_margin": 0.7, "license_cost_per_seller_quarter_k": 0.3},
@@ -77,11 +78,10 @@ svc.refute(pid)
 out = svc.build_report(pid)
 flagged = bool(svc.load(pid).overrides)
 if flagged:
-    svc.decide(pid, owner, "hold", "Analysis is not decision-grade (pre-trends failed). Re-run next quarter "
-               "with the rollout randomized by manager team.")
+    svc.decide(pid, owner, "hold", "Hold at current teams. Re-run next quarter with the rollout randomized by "
+               "manager team.")
 else:
-    svc.decide(pid, owner, "scale", "Clean design and positive ROI. Expand in waves, newer reps first, "
-               "and confirm with bookings in two quarters.")
+    svc.decide(pid, owner, "scale", "Scale the AI assistant to all sellers in 2027 and improve enablement.")
 print("\nreport:", out["report_path"])
 p = est["primary"]
 print(f"primary ITT {p['estimate']:.1f} [{p['ci_low']:.1f}, {p['ci_high']:.1f}]  truth "

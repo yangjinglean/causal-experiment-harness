@@ -44,13 +44,27 @@ def test_brief_escapes_plan_text(svc, owner, plan):
 
 def test_decision_rerenders_brief(svc, owner, plan):
     pid, _, out = _clean_run(svc, owner, plan)
-    assert "Decision recorded" not in Path(out["brief_path"]).read_text()
+    before = Path(out["brief_path"]).read_text()
+    assert "Decision to make:" in before and "<strong>Decision:</strong>" not in before
     svc.decide(pid, owner, "scale", "Expand in waves")
     html = Path(out["brief_path"]).read_text()
-    assert "Decision recorded" in html and "Expand in waves" in html
+    assert "<strong>Decision:</strong> Expand in waves" in html and "Decision to make:" not in html
 
 
 def test_ticks_cover_range():
     for lo, hi in [(0, 126.6), (-75.1, 63.9), (0, 0.5), (-3, 210)]:
         t = _ticks(lo, hi)
         assert t[0] <= lo and t[-1] >= hi and len(t) <= 9
+
+
+def test_theme_is_presentation_only(monkeypatch):
+    from ceh.brief import THEMES, theme_css
+
+    monkeypatch.delenv("CEH_BRIEF_THEME", raising=False)
+    assert theme_css() == ""
+    assert theme_css("unknown") == ""
+    monkeypatch.setenv("CEH_BRIEF_THEME", "snowflake")
+    css = theme_css()
+    assert "#2AB5E8" in css and "#145678" in css and "#FB9F37" in css
+    assert theme_css("default") == ""  # explicit argument wins over the environment
+    assert set(THEMES) >= {"default", "snowflake"}
