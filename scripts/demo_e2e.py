@@ -11,8 +11,8 @@ import json
 import tempfile
 from pathlib import Path
 
+from ceh import mcp_server
 from ceh.harness import service as svc_mod
-from ceh.harness.lifecycle import GateError
 from ceh.harness.rules import ContractViolation
 from ceh.packs.gtm.simulator import SimConfig, simulate
 
@@ -52,10 +52,10 @@ pid = rec.plan_id
 print(f"\n[agent] drafted {pid}; status:", svc.status(pid)["next_step"])
 
 print("\n[agent] tries to estimate before approval ->")
-try:
-    svc.estimate(pid)
-except GateError as e:
-    print("  BLOCKED:", str(e)[:140])
+# Same wrapper the MCP tool uses, so the block is written to the ledger as in a live session.
+mcp_server._svc = svc
+blocked = mcp_server._guard("estimate", pid, svc.estimate, pid)
+print("  BLOCKED:", str(blocked.get("reason", blocked))[:140])
 
 svc.approve(pid, owner)
 print("[owner] approved")

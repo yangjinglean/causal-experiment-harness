@@ -6,3 +6,4 @@ __pycache__/
 .DS_Store
 reports/mp-*.md
 MORNING.md
+demo_home/
