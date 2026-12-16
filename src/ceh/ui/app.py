@@ -336,7 +336,7 @@ def tab_results(svc: Service, rec: PlanRecord) -> None:
         c[2].metric("Adoption lift from access", f"{ad['estimate']:.0%}")
         c[2].caption(f"95% CI {ad['ci_low']:.0%} to {ad['ci_high']:.0%}")
     if naive:
-        c[3].metric("Dashboard gap (adopters vs non)", _money(naive["estimate"], True))
+        c[3].metric("Naive gap (adopters vs non)", _money(naive["estimate"], True))
         c[3].caption("Biased by who adopts. Shown for contrast, never as the answer.")
     if grade and p.roi:
         tier = svc.catalog[p.primary_metric].tier.value

@@ -331,9 +331,10 @@ def render_brief(rec: PlanRecord, catalog: dict[str, MetricSpec], design: Design
 
     # ---- causal vs naive
     pre_gap = (nv.get("detail") or {}).get("pre_access_gap")
-    rows = [{"label": "Dashboard comparison", "sub": "users minus non-users, last 2 quarters",
+    rows = [{"label": "Naive comparison", "sub": "users minus non-users, last 2 quarters",
              "value": nv["estimate"], "cls": "naive",
-             "tip": f"{_money(nv['estimate'])}: what a usage dashboard shows. Biased: compares different people."}]
+             "tip": f"{_money(nv['estimate'])}: the naive comparison of users with non-users. Biased: compares "
+                    "different people."}]
     if pre_gap is not None:
         rows.append({"label": "Gap before anyone had the tool", "sub": "same future users vs. non-users",
                      "value": pre_gap, "cls": "selection",
@@ -354,7 +355,7 @@ def render_brief(rec: PlanRecord, catalog: dict[str, MetricSpec], design: Design
                         f"to {_money(prim['ci_high'])}"})
     if grade and "per_adopter" in est and est["per_adopter"]["estimate"] > 0:
         ratio = nv["estimate"] / est["per_adopter"]["estimate"]
-        why = (f"The usual dashboard compares sellers who use the tool with sellers who don't, and shows a "
+        why = (f"The naive comparison sets sellers who use the tool against sellers who don't, and shows a "
                f"{_money(nv['estimate'])} gap. That overstates the tool's value by about {ratio:.1f}x. Strong "
                f"sellers adopt first: the same future users were already ")
         why += (f"{_money(pre_gap)} ahead before anyone had the tool. " if pre_gap is not None else "ahead. ")
@@ -362,7 +363,7 @@ def render_brief(rec: PlanRecord, catalog: dict[str, MetricSpec], design: Design
                 f"access, removes that difference. What remains is the tool: {_money(est['per_adopter']['estimate'])} "
                 f"per active user.")
     else:
-        why = (f"The dashboard gap ({_money(nv['estimate'])}) mostly reflects who adopts. In this analysis the "
+        why = (f"The naive gap ({_money(nv['estimate'])}) mostly reflects who adopts. In this analysis the "
                f"fair comparison also failed its checks (see above), so neither number measures the tool.")
     legend = ('<div class="legend"><span><i class="sw naive"></i>Biased comparison</span>'
               '<span><i class="sw selection"></i>Pre-existing difference</span>'
@@ -371,7 +372,7 @@ def render_brief(rec: PlanRecord, catalog: dict[str, MetricSpec], design: Design
     tbl = _table(["Measure", "Value", "95% range"],
                  [[r["label"], _money(r["value"]),
                    f"{_money(r['lo'])} to {_money(r['hi'])}" if "lo" in r else "-"] for r in rows])
-    B.append(f'<section class="card"><h2>Why the dashboard number is wrong</h2>'
+    B.append(f'<section class="card"><h2>Why the naive comparison is wrong</h2>'
              f'<p class="sub">{h(metric.capitalize())}, $k per seller per quarter</p>{legend}'
              f'{chart_compare(rows)}<p>{h(why)}</p>{tbl}</section>')
 

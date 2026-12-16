@@ -47,7 +47,7 @@ DiD math, the bootstrap and the truth/estimand alignment, and found governance g
 - Added `src/ceh/brief.py`: one self-contained HTML page rendered from stored results (inline SVG, no external
   assets). `build_report` now writes both the `.md` report and the `.html` brief; `decide` re-renders the brief.
 - Added the "why" behind the naive gap: `naive_adopter_gap` now also reports the pre-access gap between eventual
-  adopters and non-adopters in the same teams ($104k of the $127k dashboard gap in the seed-7 example).
+  adopters and non-adopters in the same teams ($104k of the $127k naive-comparison gap in the seed-7 example).
 - Factored the decision-grade rule into `report.assess()`, so the report and the brief cannot disagree.
 - Visual review in a browser caught two rendering bugs (axis did not extend past the largest value, so a bar and
   CI were clipped) and one wording issue (flagged caption claimed a divergence that is not visible at that scale).

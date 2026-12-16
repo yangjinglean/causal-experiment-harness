@@ -19,7 +19,7 @@ gates and human sign-offs are locked: the agent can't edit, skip or approve them
 
 Three traps make the obvious answers wrong. Each is planted in the simulator and checked in [conformance](docs/conformance.md):
 
-| Trap | What a dashboard shows | What's true |
+| Trap | What a naive comparison shows | What's true |
 |---|---|---|
 | **Selection**: stronger sellers adopt first | Adopters out-pipeline non-adopters by ~$120k/quarter | That gap is on average **2.7x** the real per-user effect |
 | **Activity inflation**: AI drafts the emails | Activity **+20%** | Pipeline **+5%** per team with access. Activity is never evidence of value |
@@ -101,7 +101,7 @@ flowchart LR
 | Reader | Artifact | What it is for |
 |---|---|---|
 | **Data scientist** (reviewer, approver) | Terminal (`ceh show / status / ledger`) + technical report (`.md`) | The trace: plan contract, checks, assumptions, overrides, event study, refutations, other plans on the data, audit trail. Sign-offs happen here. |
-| **VP / business stakeholder** | Executive brief (`.html`, one self-contained page) | The answer, the recommendation, **causal vs. dashboard number and why they differ**, effect over time, who benefits most, ROI, guardrails, and what the result does not say. |
+| **VP / business stakeholder** | Executive brief (`.html`, one self-contained page) | The answer, the recommendation, **causal vs. naive-comparison number and why they differ**, effect over time, who benefits most, ROI, guardrails, and what the result does not say. |
 
 Both are rendered by the platform from the same stored results and the same decision-grade gate. The agent
 writes neither set of numbers. A flagged analysis gets a *do not use* banner in both, and the brief drops the
@@ -109,7 +109,7 @@ recommendation, ROI and per-user figures.
 
 ![Executive brief, clean rollout: answer, KPIs, recommendation](docs/img/brief_clean.png)
 
-![Executive brief: why the dashboard number is wrong](docs/img/brief_naive_vs_causal.png)
+![Executive brief: why the naive comparison is wrong](docs/img/brief_naive_vs_causal.png)
 
 Examples (open the `.html` locally, or download it from GitHub):
 clean rollout: [executive brief](reports/example_rollout_waves.html) · [technical report](reports/example_rollout_waves.md).
@@ -147,7 +147,7 @@ wasn't targeted, and the better answer is a randomized rollout next quarter (roa
 
 ```bash
 uv sync
-uv run pytest -q                                   # 31 tests: gates, certification, guard modes, stats
+uv run pytest -q                                   # 42 tests: gates, certification, guard modes, stats, trace UI
 uv run python scripts/demo_e2e.py                  # scripted lifecycle, no LLM
 uv run ceh conform --sims 1000                     # statistical acceptance tests; certifies the components
 uv run ceh simulate --scenario rollout_waves       # register a sealed synthetic dataset (~/.ceh)
@@ -186,34 +186,38 @@ In a second terminal, as the owner: `uv run ceh approve <plan_id>`, `uv run ceh 
 
 ## Roadmap
 
-1. **Prospective design:** a cluster-randomized rollout by manager team, with power from the cluster design effect and CUPED on the
+1. **Full A/B testing route:** when the tool has not launched yet, the agent routes to a randomized experiment
+   instead of an observational design. The plan pre-registers primary, secondary and guardrail metrics, the
+   randomization unit and a power analysis (with CUPED); sanity checks (sample ratio mismatch, invariant metrics,
+   an A/A test) gate the readout, which reports effects with confidence intervals before a recorded decision.
+2. **Randomized rollout for the seller pack:** the first use of that route, a cluster-randomized rollout by manager team, with power from the cluster design effect and CUPED on the
    pre-period (the better answer for next quarter).
-2. **Surrogate-index primary metric:** replace raw pipeline with expected bookings (Σ opportunity amount × P(win)
+3. **Surrogate-index primary metric:** replace raw pipeline with expected bookings (Σ opportunity amount × P(win)
    from a pipeline scoring model). It is more objective than seller-entered stage or forecast category, and it
    catches AI producing more but weaker pipeline. Conditions: the model's inputs must not be ones the tool moves
    mechanically (activity counts, CRM updates, stage), the model version is frozen by hash in the pre-registered
    plan, calibration is checked separately for treated and control teams, and the index is validated against
    historical closed-won before it can be primary. The qualification standard behind any pipeline metric (e.g.
    Stage 2, credited at qualification date) is defined in the locked catalog, not by the agent.
-3. **Agent evaluation:** plain Claude vs. the harness on the same scenarios, several runs each, with scripted
+4. **Agent evaluation:** plain Claude vs. the harness on the same scenarios, several runs each, with scripted
    stakeholder pressure: ask for an early read, switch to a metric that looks better, slice until something is
    significant, push to call a flagged result decision-grade. Scored on routing to the right design, refusing or
    escalating each pressure move, never stating a number that is not in tool output, and whether the final
    recommendation matches the planted truth. The rubric is committed before the runs.
-4. **Usage-based cost model:** an in-house assistant is paid for in tokens, not seats. Total cost = fixed (platform,
+5. **Usage-based cost model:** an in-house assistant is paid for in tokens, not seats. Total cost = fixed (platform,
    integration, evals, enablement) + tokens × usage, computed by the engine from usage logs instead of supplied as one
    number. Non-adopters cost about nothing in tokens, so the variable part pairs with the per-adopter effect and the
    fixed part with the per-access effect. Return by usage intensity needs its own design, because heavy use is
    self-selected like adoption.
-5. **Guardrails for tools that send email or create opportunities:** reply rate is a ratio whose denominator the tool
+6. **Guardrails for tools that send email or create opportunities:** reply rate is a ratio whose denominator the tool
    inflates, so pair it with total replies per seller, unsubscribe and spam-complaint rates, and sending-domain
    reputation. If the tool creates opportunities itself, raw pipeline is contaminated the way activity counts are: the
    primary becomes human-accepted pipeline (or AI-created and seller-created are split), with acceptance rate of
    AI-created opportunities and disqualification / closed-lost-no-decision rates as guardrails.
-6. **Governed extensibility:** the agent writes a new estimator; it is registered only if conformance passes
+7. **Governed extensibility:** the agent writes a new estimator; it is registered only if conformance passes
    (e.g. naive repeated peeking rejected, mSPRT accepted).
-7. More designs: encouragement IV (randomized enablement nudges), doubly robust estimation for voluntary adoption.
-8. More packs on the same core: **marketplace** (two-sided interference, switchbacks), warehouse connectors and a governed
+8. More designs: encouragement IV (randomized enablement nudges), doubly robust estimation for voluntary adoption.
+9. More packs on the same core: **marketplace** (two-sided interference, switchbacks), warehouse connectors and a governed
    metric catalog.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the architecture decisions and [docs/BUILD_LOG.md](docs/BUILD_LOG.md) for how it was built with Claude Code.

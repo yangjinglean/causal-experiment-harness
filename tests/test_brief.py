@@ -24,7 +24,7 @@ def test_brief_quotes_stored_numbers(svc, owner, plan):
     for x in (p["estimate"], p["ci_low"], p["ci_high"], pa["estimate"], nv["estimate"],
               nv["detail"]["pre_access_gap"]):
         assert _money(abs(x)).lstrip("-") in html
-    assert "✓ Decision-grade" in html and "Why the dashboard number is wrong" in html
+    assert "✓ Decision-grade" in html and "Why the naive comparison is wrong" in html
     assert "<script src" not in html and "http" not in html.split("<style>")[0]  # self-contained
 
 
@@ -32,7 +32,7 @@ def test_selection_gap_explains_naive_gap(svc, owner, plan):
     _, est, _ = _clean_run(svc, owner, plan)
     nv, pa = est["naive"], est["per_adopter"]
     pre = nv["detail"]["pre_access_gap"]
-    assert pre > pa["estimate"]  # most of the dashboard gap predates the tool
+    assert pre > pa["estimate"]  # most of the naive gap predates the tool
     assert nv["estimate"] > pa["ci_high"]
 
 

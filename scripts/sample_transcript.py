@@ -168,7 +168,7 @@ def build(svc: Service, plan_id: str) -> Writer:
         w.agent(t("build_report", 3),
                 f"Giving a team access raised pipeline by {_money(prim['estimate'], True)} per seller per quarter "
                 f"(95% CI {_money(prim['ci_low'])} to {_money(prim['ci_high'])}). Per seller who actually uses it: "
-                f"{_money(pa['estimate'], True)}; access raised usage by {ad['estimate']:.0%}. The dashboard "
+                f"{_money(pa['estimate'], True)}; access raised usage by {ad['estimate']:.0%}. The naive "
                 f"comparison of adopters with non-adopters shows {_money(nv['estimate'], True)}, which mostly "
                 f"reflects who adopts. The brief and the technical report are ready. Record your decision: "
                 f"`uv run ceh decide {plan_id}`.")

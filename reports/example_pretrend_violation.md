@@ -14,7 +14,7 @@
 
 ## What this does *not* say
 
-- **The dashboard comparison is also wrong.** Adopters beat non-adopters on pipeline_k by $196.3k per quarter, which mostly reflects who adopts (stronger sellers).
+- **The naive comparison is also wrong.** Adopters beat non-adopters on pipeline_k by $196.3k per quarter, which mostly reflects who adopts (stronger sellers).
 - **Activity is up +21%** (activities: +67 per seller-quarter). AI drafting inflates activity directly, so this is not evidence of business value and is never the headline.
 - **bookings_k** (Closed-won bookings. Lags pipeline by about 2 quarters.) is $20.2k (95% CI $11.0k to $29.4k). Treat as directional: it matures 2 quarters after pipeline, so recent waves are not yet reflected.
 - This is the effect of access in these waves and teams. It does not promise the same lift for a different tool, a different sales motion or the full org at once.

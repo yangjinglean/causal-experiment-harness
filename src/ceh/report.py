@@ -100,11 +100,11 @@ def render(rec: PlanRecord, catalog: dict[str, MetricSpec], design: DesignSpec, 
     nv = est["naive"]
     if "per_adopter" in est and est["per_adopter"]["estimate"] > 0 and decision_grade:
         ratio = nv["estimate"] / est["per_adopter"]["estimate"]
-        L.append(f"- **The dashboard comparison is wrong.** Adopters beat non-adopters on {p.primary_metric} by "
+        L.append(f"- **The naive comparison is wrong.** Adopters beat non-adopters on {p.primary_metric} by "
                  f"{_k(nv['estimate'])} per quarter, about {ratio:.1f}x the causal per-user effect. Stronger "
                  f"sellers adopt first; that gap is mostly who they are, not what the tool does.")
     else:
-        L.append(f"- **The dashboard comparison is also wrong.** Adopters beat non-adopters on {p.primary_metric} by "
+        L.append(f"- **The naive comparison is also wrong.** Adopters beat non-adopters on {p.primary_metric} by "
                  f"{_k(nv['estimate'])} per quarter, which mostly reflects who adopts (stronger sellers).")
     for s in est.get("secondary", []):
         tier = catalog[s["metric"]].tier.value
