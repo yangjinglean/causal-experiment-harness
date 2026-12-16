@@ -224,3 +224,22 @@ demo script (themes live in `src/ceh/brief.py`; colours and type only, never con
    metric catalog.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the architecture decisions and [docs/BUILD_LOG.md](docs/BUILD_LOG.md) for how it was built with Claude Code.
+
+## References
+
+The architecture draws on these public resources:
+
+1. **Breaking the ML lifecycle into abstract components:** Databricks, *MLOps end-to-end pipeline* demo.
+   <https://notebooks.databricks.com/demos/mlops-end2end/index.html>
+2. **Component-based architecture:** Mendix, *What is component-based architecture?*
+   <https://www.mendix.com/blog/what-is-component-based-architecture/>
+3. **Harnesses for long-running agents** over both config-driven and component-driven action spaces: Anthropic,
+   *Effective harnesses for long-running agents.* <https://www.anthropic.com/research/effective-harnesses-for-long-running-agents>
+4. **Experimentation practice:** Kohavi, Tang and Xu, *Trustworthy Online Controlled Experiments* (2020);
+   Callaway and Sant'Anna, "Difference-in-Differences with multiple time periods", *Journal of Econometrics* (2021).
+
+## Disclaimer
+
+This is an independently developed personal project based on publicly available resources and original
+experimentation. It contains no proprietary code, data, or confidential materials from any current or former
+employer. All data in this repository is synthetic.
