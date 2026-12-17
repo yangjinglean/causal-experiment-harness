@@ -526,6 +526,7 @@ section{border-radius:16px}
 section.card,.kpis{border-top:4px solid var(--brand)}
 .tile-label,.tile-sub{font-size:13px}.tile-value{color:var(--causal);font-size:26px;font-weight:800}
 h2{font-size:20px;font-weight:800}.sub,.legend,.tick,.rowsub,.axis-title{font-size:13px}
+@media print{body{zoom:.7}main{gap:8px}section svg{max-height:240px}section svg[aria-label="Effect by event unit"]{max-height:none}}
 """,
 }
 
