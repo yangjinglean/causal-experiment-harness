@@ -160,11 +160,12 @@ def tab_input(svc: Service, rec: PlanRecord) -> None:
     c = st.columns(4)
     c[0].markdown(f"**Owner**  \n{p.owner}")
     c[1].markdown(f"**Design**  \n`{p.design}`")
-    c[2].markdown("**Estimand**  \nEffect of access (ITT)" + (" + per adopter" if p.report_per_adopter else ""))
+    c[2].markdown("**Estimand**  \n" + ("Effect per event unit over its window (ATT)" if p.estimand == "ATT_event"
+                  else "Effect of access (ITT)" + (" + per adopter" if p.report_per_adopter else "")))
     c[3].markdown(f"**Plan**  \nv{rec.version} · hash `{rec.plan_hash[:12]}`")
     st.caption(DESIGNS[p.design].summary)
     st.subheader("Metrics (pre-registered)")
-    st.dataframe(pd.DataFrame(T.metric_roles(rec, svc.catalog)), hide_index=True, width="stretch")
+    st.dataframe(pd.DataFrame(T.metric_roles(rec, svc.catalog_for(p.dataset_id))), hide_index=True, width="stretch")
     st.caption("Tiers come from the locked metric catalog. Activity metrics can never be primary.")
     c = st.columns(2)
     with c[0]:
@@ -339,7 +340,7 @@ def tab_results(svc: Service, rec: PlanRecord) -> None:
         c[3].metric("Naive gap (adopters vs non)", _money(naive["estimate"], True))
         c[3].caption("Biased by who adopts. Shown for contrast, never as the answer.")
     if grade and p.roi:
-        tier = svc.catalog[p.primary_metric].tier.value
+        tier = svc.catalog_for(p.dataset_id)[p.primary_metric].tier.value
         wr = p.roi.win_rate if tier == "surrogate" else 1.0
         r = roi({"point": prim["estimate"], "low": prim["ci_low"], "high": prim["ci_high"]},
                 wr, p.roi.gross_margin, p.roi.license_cost_per_seller_quarter_k)

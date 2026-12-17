@@ -13,6 +13,22 @@ from .contracts import AssumptionSpec, DesignSpec
 
 A = AssumptionSpec
 
+_EVENT_ASSUMPTIONS = (
+    A(id="parallel_paths", testable=True, check="event_pretrends",
+      statement="Without the event, each event unit would have kept following its comparison."),
+    A(id="not_chosen_on_trend", testable=False,
+      statement="The business did not pick event units or dates because the outcome there was about to rise "
+                "(e.g. a supply push already under way)."),
+    A(id="no_concurrent_shocks", testable=False,
+      statement="Nothing else that moves the outcome happened only in the event units during their windows "
+                "(local regulation change, another campaign, major local news)."),
+    A(id="no_spillover", testable=False,
+      statement="An event does not change outcomes in the comparison units (no national press, no hosts "
+                "registering across unit lines)."),
+    A(id="no_early_response", testable=False,
+      statement="No response started before the pre-registered anticipation window."),
+)
+
 DESIGNS: dict[str, DesignSpec] = {
     "staggered_rollout": DesignSpec(
         name="staggered_rollout",
@@ -38,6 +54,38 @@ DESIGNS: dict[str, DesignSpec] = {
         required_checks=("panel_balanced", "cohort_support", "pretrends", "outcome_maturity",
                          "adoption_first_stage"),
         required_refuters=("placebo_timing", "negative_control_outcome"),
+        supports_per_adopter=True,
+    ),
+    "synthetic_control": DesignSpec(
+        name="synthetic_control",
+        available=True,
+        summary="A few units chosen by the business got an event at different times. Each event unit is "
+        "compared with a weighted mix of untreated units from the same stratum (synthetic control), fitted on "
+        "up to a year before the event. Inference by permutation over untreated units; the scaled DiD runs on "
+        "the same plan as a cross-check. Estimand: cumulative effect per event unit over its pre-registered "
+        "window (ATT).",
+        estimator="synthetic_control",
+        assumptions=_EVENT_ASSUMPTIONS + (
+            A(id="convex_hull", testable=True, check="pre_fit",
+              statement="Each event unit's pre-event path can be reproduced by a weighted mix of untreated "
+                        "units (it is not larger or more seasonal than every comparison unit)."),
+        ),
+        required_checks=("panel_complete", "event_support", "pre_fit", "event_pretrends", "event_maturity"),
+        required_refuters=("placebo_in_time", "negative_control_events", "leave_one_out_donor"),
+        estimand="ATT_event", economics="cost_per_outcome", cross_check="did_permutation",
+    ),
+    "did_permutation": DesignSpec(
+        name="did_permutation",
+        available=True,
+        summary="A few units chosen by the business got an event at different times. Difference-in-differences "
+        "against all untreated units of the same stratum, scaled to each event unit's level, with permutation "
+        "inference over untreated units. Synthetic control runs on the same plan as a cross-check. Estimand: "
+        "cumulative effect per event unit over its pre-registered window (ATT).",
+        estimator="did_permutation",
+        assumptions=_EVENT_ASSUMPTIONS,
+        required_checks=("panel_complete", "event_support", "event_pretrends", "event_maturity"),
+        required_refuters=("placebo_in_time", "negative_control_events", "leave_one_out_unit"),
+        estimand="ATT_event", economics="cost_per_outcome", cross_check="synthetic_control",
     ),
     "cluster_rct": DesignSpec(
         name="cluster_rct", available=False,
@@ -57,7 +105,7 @@ DESIGNS: dict[str, DesignSpec] = {
 
 Assignment = Literal[
     "phased_rollout_by_team", "randomized_by_team", "randomized_nudge", "voluntary_opt_in_all_at_once",
-    "not_sure",
+    "events_in_chosen_units", "not_sure",
 ]
 
 
@@ -75,6 +123,18 @@ def recommend_design(assignment: Assignment, has_later_or_never_treated_teams: b
         return {"design": "staggered_rollout", "reason": "Waves of access give not-yet-treated teams as "
                 "controls. Compare teams over time, never adopters vs non-adopters (selection).",
                 "warnings": warn}
+    if assignment == "events_in_chosen_units":
+        if not has_later_or_never_treated_teams:
+            return {"design": None, "reason": "Every unit had an event: there is no untreated comparison. Hold "
+                    "out randomly chosen units next time.", "fallback": "cluster_rct"}
+        if pre_periods_available < 26:
+            warn.append("Less than half a year of history before the events: the synthetic comparison cannot "
+                        "learn seasonality and the pre-trend check has little power.")
+        return {"design": "synthetic_control", "cross_check": "did_permutation",
+                "reason": "A few units chosen by the business, so treated units differ from the rest: compare "
+                "each with a weighted mix of similar untreated units (synthetic control). With few treated "
+                "units, inference is by permutation over untreated units, not standard errors. The scaled DiD "
+                "runs on the same plan as a pre-registered cross-check.", "warnings": warn}
     if assignment == "randomized_by_team":
         return {"design": "cluster_rct", "reason": "Randomized by team: analyse as a cluster RCT.",
                 "available": False}

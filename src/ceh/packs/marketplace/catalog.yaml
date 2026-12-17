@@ -1,0 +1,42 @@
+# Marketplace metric catalog (LOCKED: owned by the metrics team, not editable by the agent).
+# Tier decides what a metric may be used for. Only business or surrogate metrics can be primary.
+# aggregation: sum = counts (effect is cumulative over the window); mean = rates (average over the window).
+# uses_unit_lag: the metric arrives after the city's compliance lag, so its window is longer in lagged cities.
+metrics:
+  - name: new_hosts
+    column: new_hosts
+    tier: business
+    unit: "activated hosts per city-week"
+    description: >-
+      Hosts whose first listing went live. Arrives after the city's compliance lag (about 2 weeks in
+      light-regulation cities, about 6 where a registration number is needed).
+    uses_unit_lag: true
+  - name: host_applications
+    column: host_applications
+    tier: surrogate
+    unit: "applications per city-week"
+    description: Started host applications. Leading indicator of new hosts; responds within weeks.
+  - name: brand_searches
+    column: brand_searches
+    tier: activity
+    unit: "searches per city-week"
+    description: Branded searches from the city. An event moves awareness by construction; not new supply.
+  - name: host_app_installs
+    column: host_app_installs
+    tier: activity
+    unit: "installs per city-week"
+    description: Host-app installs. Awareness and intent, not new supply.
+  - name: first_booking_60d
+    column: first_booking_60d
+    tier: quality
+    unit: "share of new hosts with a booking within 60 days"
+    description: New-host quality guardrail. Hosts recruited by hype may list and never get booked.
+    aggregation: mean
+    uses_unit_lag: true
+  - name: intl_guest_searches
+    column: intl_guest_searches
+    tier: control
+    unit: "searches per city-week"
+    description: >-
+      Searches by guests from abroad for stays in the city. A local host-recruiting event cannot plausibly
+      move it (negative control).

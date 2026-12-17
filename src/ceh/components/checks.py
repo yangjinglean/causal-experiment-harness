@@ -143,3 +143,168 @@ def adoption_first_stage(ctx: AnalysisContext) -> CheckResult:
                                            if strong else "Too weak for a per-adopter effect."),
         stats=s,
     )
+
+
+# ---------------------------------------------------------------- event designs (few business-chosen units)
+
+
+def _nouns(ctx: AnalysisContext) -> tuple[str, str]:
+    return ctx.roles.get("unit_noun", "unit"), ctx.roles.get("period_noun", "period")
+
+
+def _units(ctx: AnalysisContext) -> str:
+    return ctx.roles.get("unit_plural", ctx.roles.get("unit_noun", "unit") + "s")
+
+
+def _method(ctx: AnalysisContext) -> str:
+    from ceh.components.estimators import EVENT_METHODS
+
+    return EVENT_METHODS[ctx.design.estimator]
+
+
+@register_check("panel_complete")
+def panel_complete(ctx: AnalysisContext) -> CheckResult:
+    r = ctx.roles
+    _, pn = _nouns(ctx)
+    counts = ctx.df.groupby(r["unit"])[r["time"]].nunique()
+    n_t = ctx.df[r["time"]].nunique()
+    dup = int(ctx.df.duplicated([r["unit"], r["time"]]).sum())
+    plan = ctx.plan
+    cols = sorted({ctx.metric(m).column for m in [plan.primary_metric, *plan.secondary_metrics,
+                                                  *[g.metric for g in plan.guardrails]]})
+    missing = int(ctx.df[cols].isna().sum().sum())
+    bad = int((counts < n_t).sum())
+    ok = bad == 0 and dup == 0 and missing == 0
+    return CheckResult(
+        name="panel_complete", status=Status.PASS if ok else Status.FAIL,
+        summary=f"{len(counts)} {_units(ctx)} x {n_t} {pn}s; {bad} incomplete {_units(ctx)}, {dup} duplicate rows, "
+                f"{missing} missing values in the plan's metrics.",
+        stats={"n_units": len(counts), "n_periods": int(n_t), "incomplete_units": bad, "duplicates": dup,
+               "missing": missing},
+    )
+
+
+@register_check("event_support")
+def event_support(ctx: AnalysisContext) -> CheckResult:
+    """How many event units and comparison units per stratum, and the smallest effect the design can
+    detect (from the spread of placebo effects among untreated units: no treated outcomes are used)."""
+    from ceh.components.estimators import event_run
+    from ceh.components.events import mde_relative, permutation_inference
+
+    
+    run = event_run(ctx, ctx.plan.primary_metric, _method(ctx))
+    P_strata = {}
+    for k in run.treated:
+        P_strata.setdefault(tuple(run.pool[int(k)]), []).append(int(k))
+    short = [len(pool) for pool, ks in P_strata.items() if len(pool) < max(5, len(ks) + 1)]
+    n_t = len(run.treated)
+    inf = permutation_inference(run, ctx.plan.alpha)
+    mde = mde_relative(inf, ctx.plan.alpha)
+    mde_txt = f"{100 * mde:.1f}%" if not run.rate else f"{mde:.3f}"
+    status = Status.FAIL if (n_t == 0 or short) else Status.WARN if n_t < 10 else Status.PASS
+    strata = ", ".join(f"{len(ks)} event vs {len(pool)} comparison {_units(ctx)}" for pool, ks in P_strata.items())
+    return CheckResult(
+        name="event_support", status=status,
+        summary=(f"{n_t} event {_units(ctx)}; comparisons within the same stratum: {strata}. "
+                 + ("Too few comparison units in a stratum for placebo inference. " if short else "")
+                 + (f"Few event {_units(ctx)}: inference is by permutation over untreated {_units(ctx)}, and the smallest "
+                    f"effect detectable with 80% power is about {mde_txt} ({ctx.plan.primary_metric}). "
+                    "A real effect smaller than that can easily come out not significant." if n_t else
+                    "No event units.")),
+        stats={"n_event_units": n_t, "n_comparison_units": len(run.donors), "mde": mde},
+    )
+
+
+@register_check("event_pretrends")
+def event_pretrends(ctx: AnalysisContext) -> CheckResult:
+    """Was the gap between event units and their comparison already drifting before the event?
+    Average pre-window slope of the (relative) gap, tested against the same slope for placebo units."""
+    from ceh.components.estimators import event_run
+    from ceh.components.events import pre_slope, window_from
+
+    _, pn = _nouns(ctx)
+    run = event_run(ctx, ctx.plan.primary_metric, _method(ctx))
+    w = window_from(ctx.plan)
+    S = float(np.mean([pre_slope(f, w, run.rate) for f in run.fits.values()]))
+    null = run.null(4000, 1, fn=lambda f: pre_slope(f, w, run.rate))
+    p = float((1 + np.sum(np.abs(null) >= abs(S))) / (len(null) + 1))
+    a = ctx.plan.alpha
+    status = Status.FAIL if p < a / 2 else Status.WARN if p < a else Status.PASS
+    scale = 100 if not run.rate else 1
+    unit_txt = "% per " + pn if not run.rate else " per " + pn
+    leads = {}
+    for f in run.fits.values():
+        m = f.path_t < f.g - w.anticipation
+        for t, a_, c in zip(f.path_t[m], f.actual[m], f.cf[m]):
+            leads.setdefault(int(t - f.g), []).append((a_ - c) / c if not run.rate else a_ - c)
+    verdict = {Status.PASS: "No evidence that event units were already drifting away from their comparison.",
+               Status.WARN: "Weak evidence of a pre-event drift: interpret with caution.",
+               Status.FAIL: f"The event {_units(ctx)} were already drifting away from their comparison before the "
+                            "events (e.g. chosen because they were growing). The estimate would mix the event "
+                            "effect with that drift."}[status]
+    return CheckResult(
+        name="event_pretrends", status=status,
+        summary=f"{verdict} Average pre-event slope of the gap {scale * S:+.2f}{unit_txt}, "
+                f"placebo p={p:.3f} ({ctx.plan.primary_metric}).",
+        stats={"slope": S, "p_value": p, "leads": {e: float(np.mean(v)) for e, v in sorted(leads.items())}},
+    )
+
+
+@register_check("pre_fit")
+def pre_fit(ctx: AnalysisContext) -> CheckResult:
+    """Synthetic control: does each event unit's synthetic comparison track it before the event?
+    Compared with how well placebo units are fit at the same window."""
+    from ceh.components.estimators import event_run
+
+    un, _ = _nouns(ctx)
+    run = event_run(ctx, ctx.plan.primary_metric, "sc")
+    rows = []
+    for k, f in run.fits.items():
+        med = float(np.median(run.placebo_values(k, "pre_rmspe")))
+        rows.append((k, f.pre_rmspe, f.pre_rmspe / med if med else np.inf))
+    worst = max(r[2] for r in rows)
+    status = Status.FAIL if worst > 3 else Status.WARN if worst > 2 else Status.PASS
+    unit = "%" if not run.rate else ""
+    sc = 100 if not run.rate else 1
+    return CheckResult(
+        name="pre_fit", status=status,
+        summary=(f"Pre-event fit error of the synthetic comparison: {', '.join(f'{sc * e:.1f}{unit}' for _, e, _ in rows)} "
+                 f"per event {un}; worst is {worst:.1f}x the typical placebo fit. "
+                 + ("Every event unit is tracked about as well as untreated units are." if status == Status.PASS else
+                    f"Some event {_units(ctx)} are not tracked well before the event (outside what the comparison units "
+                    "can reproduce), so their counterfactual is not credible.")),
+        stats={"pre_rmspe": {str(k): e for k, e, _ in rows}, "ratio_to_placebo_median": {str(k): r for k, _, r in rows}},
+    )
+
+
+@register_check("event_maturity")
+def event_maturity(ctx: AnalysisContext) -> CheckResult:
+    """Each event unit needs its full pre-registered window: response periods plus, for metrics
+    downstream of the activation lag, that unit's lag times the multiplier."""
+    from ceh.components.estimators import event_metric_flags, event_panel
+    from ceh.components.events import window_from
+
+    un, pn = _nouns(ctx)
+    col, _, lag = event_metric_flags(ctx, ctx.plan.primary_metric)
+    P = event_panel(ctx, [col])
+    w = window_from(ctx.plan)
+    T = len(P.times)
+    rows, short = [], []
+    for k in P.treated:
+        need = w.horizon(P.lag[k], lag)
+        have = T - int(P.event[k])
+        rows.append({"unit": str(P.labels[k]), "lag": int(P.lag[k]), "needed": need, "available": have})
+        if have < need:
+            short.append(f"{P.labels[k]} has {have} of {need} {pn}s")
+    status = Status.FAIL if short else Status.PASS
+    rule = (f"{w.response} {pn}s of response + {w.lag_multiplier} x the {un}'s activation lag" if lag else
+            f"{w.response} {pn}s of response")
+    return CheckResult(
+        name="event_maturity", status=status,
+        summary=(f"Window rule for {ctx.plan.primary_metric}: {rule}. " +
+                 (f"Not mature yet: {'; '.join(short)}. Measuring now would miss activations still in the "
+                  f"compliance pipeline. Use a leading metric (e.g. applications) as primary, or wait."
+                  if short else f"Every event {un} has its full window ({', '.join(str(r['needed']) for r in rows)} "
+                                f"{pn}s).")),
+        stats={"units": rows},
+    )

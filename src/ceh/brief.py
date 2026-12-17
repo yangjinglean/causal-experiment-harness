@@ -270,6 +270,10 @@ def _status(ok: bool | None, label: str, detail: str = "") -> str:
 
 def render_brief(rec: PlanRecord, catalog: dict[str, MetricSpec], design: DesignSpec, meta: dict,
                  siblings: list[dict] | None = None, theme: str | None = None) -> str:
+    if "by_unit" in rec.estimates:  # event designs (a few business-chosen units) have their own page
+        from ceh.brief_events import render_events_brief
+
+        return render_events_brief(rec, catalog, design, meta, siblings=siblings, theme=theme)
     p, est = rec.plan, rec.estimates
     prim, nv = est["primary"], est["naive"]
     a = assess(rec)
@@ -497,6 +501,32 @@ section.card,.kpis{border-top:4px solid var(--brand)}
 .tile-label,.tile-sub{font-size:13px}.tile-value{color:var(--causal);font-size:26px}
 h2{font-size:20px}.sub,.legend,.tick,.rowsub,.axis-title{font-size:13px}
 """,
+    # Marketplace palette: coral brand, warm grey ink, a light coral wash for the page; teal highlights the
+    # causal estimate so it never reads as the brand colour.
+    "airbnb": """
+.viz-root{--page:#FFF6F8;--surface:#FFFFFF;--ink:#393939;--ink2:#6f6f6f;--grid:#f1e4e7;--axis:#d9c3c8;
+--ring:rgba(248,56,92,.16);--causal:#00A699;--selection:#FC9AAE;--naive:#b0a8aa;--wash:rgba(248,56,92,.06);
+--brand:#F8385C;--band:#F8385C;--hi:#00A699}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .viz-root{--page:#1d1416;--surface:#2a1d20;
+--ink:#FFFFFF;--ink2:#d6c4c8;--grid:#4a3136;--axis:#6b474e;--causal:#2fc4b6;--naive:#a99da0;--wash:rgba(248,56,92,.10)}}
+:root[data-theme="dark"] .viz-root{--page:#1d1416;--surface:#2a1d20;--ink:#FFFFFF;--ink2:#d6c4c8;--grid:#4a3136;
+--axis:#6b474e;--causal:#2fc4b6;--naive:#a99da0;--wash:rgba(248,56,92,.10)}
+body{font:16px/1.55 "Nunito Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:820px;gap:18px}
+header,.hero{border-radius:16px;border:0}
+header{padding:24px 26px;background:rgba(248,56,92,.70);color:var(--ink)}
+header .eyebrow,header .meta{color:var(--ink)}
+header .meta .decided{color:var(--ink);font-size:16px}
+header h1{font-size:30px;font-weight:800;color:var(--ink)}header .question{color:var(--ink)}
+header .pill,header .pill.good,header .pill.critical{background:#FFFFFF;border:0}
+.hero{padding:22px 26px;background:#393939;color:#FFFFFF}.hero-label{font-size:16px}.hero-sub{font-size:14px}
+.hero .hero-label,.hero .hero-sub{color:#e6e6e6}
+.hero-value{color:#FFFFFF;font-size:60px;font-weight:800}
+section{border-radius:16px}
+section.card,.kpis{border-top:4px solid var(--brand)}
+.tile-label,.tile-sub{font-size:13px}.tile-value{color:var(--causal);font-size:26px;font-weight:800}
+h2{font-size:20px;font-weight:800}.sub,.legend,.tick,.rowsub,.axis-title{font-size:13px}
+""",
 }
 
 
@@ -505,6 +535,8 @@ def theme_css(theme: str | None = None) -> str:
     css = THEMES.get(name, "")
     if name == "snowflake":  # web font, falls back to system-ui offline
         css = "@import url('https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap');" + css
+    if name == "airbnb":
+        css = "@import url('https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;800&display=swap');" + css
     return css
 
 

@@ -42,7 +42,8 @@ from .lifecycle import NEXT_STEP, require
 from .registry import CHECKS, ESTIMATORS, REFUTERS, AnalysisContext
 from .rules import ContractViolation, validate_plan
 
-PACK_DIR = Path(__file__).resolve().parents[1] / "packs" / "gtm"
+PACKS_DIR = Path(__file__).resolve().parents[1] / "packs"
+PACK_DIR = PACKS_DIR / "gtm"  # default pack (seller AI tools)
 COMPONENTS_DIR = Path(__file__).resolve().parents[1] / "components"
 
 
@@ -74,9 +75,21 @@ class HumanSignature:
 _CLI_TOKEN = object()
 
 
-def load_catalog() -> dict[str, MetricSpec]:
-    raw = yaml.safe_load((PACK_DIR / "catalog.yaml").read_text())
+def load_catalog(pack: str = "gtm") -> dict[str, MetricSpec]:
+    raw = yaml.safe_load((PACKS_DIR / pack / "catalog.yaml").read_text())
     return {m["name"]: MetricSpec(**m) for m in raw["metrics"]}
+
+
+def load_pack(pack: str = "gtm") -> dict[str, Any]:
+    """Dataset contract of a pack: roles, segments, period labels and the designs that fit its assignment."""
+    p = PACKS_DIR / pack / "pack.yaml"
+    if not p.exists():
+        raise KeyError(f"unknown pack '{pack}'. Known: {list_packs()}")
+    return yaml.safe_load(p.read_text())
+
+
+def list_packs() -> list[str]:
+    return sorted(p.parent.name for p in PACKS_DIR.glob("*/pack.yaml"))
 
 
 class Service:
@@ -91,7 +104,17 @@ class Service:
         for p in (self.sealed, self.plans_dir):
             p.mkdir(parents=True, exist_ok=True)
         self.ledger = Ledger(self.home / "ledger.jsonl")
-        self.catalog = load_catalog()
+        self.catalog = load_catalog()  # default pack; use catalog_for(dataset_id) for a given dataset
+        self._catalogs: dict[str, dict[str, MetricSpec]] = {}
+
+    def pack_of(self, ds_id: str) -> str:
+        return self._meta(ds_id).get("pack", "gtm")
+
+    def catalog_for(self, ds_id: str) -> dict[str, MetricSpec]:
+        pack = self.pack_of(ds_id)
+        if pack not in self._catalogs:
+            self._catalogs[pack] = load_catalog(pack)
+        return self._catalogs[pack]
 
     # ------------------------------------------------------------------ component certification
 
@@ -144,26 +167,30 @@ class Service:
 
     # ------------------------------------------------------------------ datasets (gateway)
 
-    def register_dataset(self, df: pd.DataFrame, truth: dict, label: str) -> str:
+    def register_dataset(self, df: pd.DataFrame, truth: dict, label: str, pack: str = "gtm") -> str:
         """Admin: seal a dataset outside the agent's workspace. Truth is never exposed to tools."""
-        ds_id = f"sellers_{label}_{secrets.token_hex(3)}"
+        spec = load_pack(pack)
+        r = spec["roles"]
+        ds_id = f"{spec['dataset_prefix']}_{label}_{secrets.token_hex(3)}"
         d = self.sealed / ds_id
         d.mkdir(parents=True)
         df.to_csv(d / "data.csv.gz", index=False, compression="gzip")
         (d / "truth.json").write_text(json.dumps(truth, indent=2, default=str))
+        labels = dict(zip(df[r["time"]].astype(int).astype(str), df[spec["period_label_column"]].astype(str)))
         meta = {
             "dataset_id": ds_id,
-            "description": "Seller-quarter panel: CRM pipeline/bookings + AI assistant telemetry + "
-                           "enablement rollout schedule (synthetic).",
-            "roles": {"unit": "seller_id", "time": "q", "cohort": "access_q", "cluster": "manager_id",
-                      "uptake": "adopted"},
-            "segment_columns": ["tenure_band", "segment"],
-            "quarter_labels": dict(zip(df["q"].astype(int).astype(str), df["quarter"])),
+            "pack": pack,
+            "description": spec["description"],
+            "roles": r,
+            "segment_columns": spec.get("segment_columns", []),
+            "period_labels": labels,
             "data_hash": canonical_hash(df.to_csv(index=False)),
             "registered_at": now(),
         }
+        if pack == "gtm":
+            meta["quarter_labels"] = labels  # read by the seller report and brief
         (d / "meta.json").write_text(json.dumps(meta, indent=2))
-        self.ledger.append("admin", "register_dataset", dataset_id=ds_id, data_hash=meta["data_hash"])
+        self.ledger.append("admin", "register_dataset", dataset_id=ds_id, data_hash=meta["data_hash"], pack=pack)
         return ds_id
 
     def _meta(self, ds_id: str) -> dict:
@@ -184,6 +211,9 @@ class Service:
         meta = self._meta(ds_id)
         df = self._data(ds_id)
         r = meta["roles"]
+        spec = load_pack(meta.get("pack", "gtm"))
+        if spec["kind"] == "events":
+            return self._describe_events(ds_id, meta, spec, df)
         first = df.drop_duplicates(r["unit"])
         labels = meta["quarter_labels"]
         coh = first[r["cohort"]]
@@ -195,7 +225,7 @@ class Service:
             })
         last_q = df[r["time"]].max()
         latest = df[(df[r["time"]] == last_q) & (df["has_access"] == 1)]
-        outcome_cols = [m.column for m in self.catalog.values()]
+        outcome_cols = [m.column for m in self.catalog_for(ds_id).values()]
         self.ledger.append("agent", "describe_dataset", dataset_id=ds_id)
         return {
             "dataset_id": ds_id,
@@ -215,6 +245,47 @@ class Service:
                 "uptake": [r["uptake"], "ai_active_days"],
                 "outcomes (blinded; see metric catalog)": outcome_cols,
             },
+            "note": "Outcome values are not shown. Effects are computed by the platform after the owner "
+                    "approves a plan and confirms the health review.",
+        }
+
+    def _describe_events(self, ds_id: str, meta: dict, spec: dict, df: pd.DataFrame) -> dict[str, Any]:
+        """Blinded profile for event packs: units, strata, the event calendar and lags. No outcome values."""
+        r, labels = meta["roles"], meta["period_labels"]
+        first = df.drop_duplicates(r["unit"])
+        ev = first[first[r["cohort"]].notna()].sort_values(r["cohort"])
+        times = sorted(df[r["time"]].unique())
+        n_before = int(ev[r["cohort"]].min() - times[0]) if len(ev) else None
+        n_after_last = int(times[-1] - ev[r["cohort"]].max()) if len(ev) else None
+        strata = first.groupby(r["stratum"]).agg(units=(r["unit"], "size"),
+                                                 event_units=(r["cohort"], lambda x: int(x.notna().sum())))
+        catalog = self.catalog_for(ds_id)
+        self.ledger.append("agent", "describe_dataset", dataset_id=ds_id)
+        return {
+            "dataset_id": ds_id,
+            "pack": meta.get("pack"),
+            "description": meta["description"],
+            "grain": spec.get("grain"),
+            "assignment": spec.get("assignment"),
+            f"n_{r.get('unit_plural', 'units')}": int(first[r["unit"]].nunique()),
+            f"n_event_{r.get('unit_plural', 'units')}": len(ev),
+            f"{r.get('period_noun', 'period')}s": f"{labels[str(int(times[0]))]} to {labels[str(int(times[-1]))]} "
+                                                  f"({len(times)})",
+            f"{r.get('period_noun', 'period')}s_of_history_before_first_event": n_before,
+            f"{r.get('period_noun', 'period')}s_observed_after_last_event": n_after_last,
+            "strata": {str(k): {"units": int(v.units), "event_units": int(v.event_units)}
+                       for k, v in strata.iterrows()},
+            "event_calendar": [{"unit": str(x[r["label"]]), "stratum": str(x[r["stratum"]]),
+                                "event_period": labels.get(str(int(x[r["cohort"]]))),
+                                "activation_lag": int(x[r["lag"]]) if r.get("lag") in ev.columns else None}
+                               for _, x in ev.iterrows()],
+            "columns": {
+                "id/structure": [r["unit"], r["label"], r["time"], spec["period_label_column"]],
+                "pre-treatment": [r["stratum"], r.get("lag"), *[c for c in ("region",) if c in df.columns]],
+                "treatment": [r["cohort"] + " (event period index; blank = no event)", "event_live"],
+                "outcomes (blinded; see metric catalog)": [m.column for m in catalog.values()],
+            },
+            "designs_for_this_assignment": [d for d in spec["designs"] if DESIGNS[d].available],
             "note": "Outcome values are not shown. Effects are computed by the platform after the owner "
                     "approves a plan and confirms the health review.",
         }
@@ -247,13 +318,33 @@ class Service:
 
     def _validate(self, plan: MeasurementPlan) -> None:
         meta = self._meta(plan.dataset_id)
-        v = validate_plan(plan, self.catalog, DESIGNS, set(meta["segment_columns"]))
+        spec = load_pack(meta.get("pack", "gtm"))
+        v = validate_plan(plan, self.catalog_for(plan.dataset_id), DESIGNS, set(meta["segment_columns"]),
+                          pack_designs=spec["designs"])
         if v:
             raise ContractViolation(v)
 
+    def _with_defaults(self, plan: dict[str, Any]) -> dict[str, Any]:
+        """Fill what follows from the dataset and the design when the plan leaves it out: unit and cluster
+        from the pack, estimand from the design, and no per-adopter readout for designs without uptake."""
+        plan = dict(plan)
+        try:
+            spec = load_pack(self.pack_of(plan["dataset_id"]))
+        except (KeyError, TypeError):
+            return plan
+        for k, v in (spec.get("plan_defaults") or {}).items():
+            plan.setdefault(k, v)
+        d = DESIGNS.get(plan.get("design"))
+        if d is not None:
+            plan.setdefault("estimand", d.estimand)
+            if plan.get("report_per_adopter") is None:
+                plan["report_per_adopter"] = d.supports_per_adopter
+        return plan
+
     def draft_plan(self, plan: dict[str, Any] | MeasurementPlan) -> PlanRecord:
         try:
-            mp = plan if isinstance(plan, MeasurementPlan) else MeasurementPlan.model_validate(plan)
+            mp = plan if isinstance(plan, MeasurementPlan) else MeasurementPlan.model_validate(
+                self._with_defaults(plan))
             self._validate(mp)
         except ContractViolation as e:
             self.ledger.append("agent", "contract_violation", violations=e.violations)
@@ -383,7 +474,8 @@ class Service:
         if meta["data_hash"] != rec.data_hash:
             raise PermissionError("dataset changed since the plan was drafted")
         return AnalysisContext(df=self._data(rec.plan.dataset_id), plan=rec.plan,
-                               design=DESIGNS[rec.plan.design], catalog=self.catalog, roles=meta["roles"])
+                               design=DESIGNS[rec.plan.design], catalog=self.catalog_for(rec.plan.dataset_id),
+                               roles=meta["roles"])
 
     def run_checks(self, plan_id: str) -> dict[str, Any]:
         rec = self.load(plan_id)
@@ -409,6 +501,12 @@ class Service:
         self._assert_certified()
         ctx = self._ctx(rec)
         res = ESTIMATORS[ctx.design.estimator](ctx)
+        if ctx.design.cross_check:
+            # pre-registered by the design: a second method on the same plan, reported next to the primary
+            other = DESIGNS[ctx.design.cross_check]
+            cctx = AnalysisContext(df=ctx.df, plan=ctx.plan, design=other, catalog=ctx.catalog, roles=ctx.roles,
+                                   cache={"primary_only": True})
+            res["cross_check"] = {"design": other.name, "primary": ESTIMATORS[other.estimator](cctx)["primary"]}
         rec.estimates = _jsonable(res)
         self._save(rec)
         self.ledger.append("agent", "estimate", plan_id, plan_hash=rec.plan_hash,
@@ -433,7 +531,8 @@ class Service:
         rec.state = require("report", rec.state, "agent")
         self._assert_bound(rec)
         meta = self._meta(rec.plan.dataset_id)
-        md = render(rec, self.catalog, DESIGNS[rec.plan.design], meta, self.ledger.entries(plan_id),
+        md = render(rec, self.catalog_for(rec.plan.dataset_id), DESIGNS[rec.plan.design], meta,
+                    self.ledger.entries(plan_id),
                     siblings=self.siblings(rec))
         self.reports_dir.mkdir(parents=True, exist_ok=True)
         path = self.reports_dir / f"{plan_id}.md"
@@ -450,7 +549,8 @@ class Service:
         """Executive brief (HTML). Rendered from stored results only; re-rendered after the decision."""
         from ceh.brief import render_brief
 
-        html = render_brief(rec, self.catalog, DESIGNS[rec.plan.design], self._meta(rec.plan.dataset_id),
+        html = render_brief(rec, self.catalog_for(rec.plan.dataset_id), DESIGNS[rec.plan.design],
+                            self._meta(rec.plan.dataset_id),
                             siblings=self.siblings(rec))
         path = self.reports_dir / f"{rec.plan_id}.html"
         path.write_text(html)

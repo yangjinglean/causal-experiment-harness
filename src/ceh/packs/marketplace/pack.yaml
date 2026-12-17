@@ -1,0 +1,31 @@
+# Marketplace pack: host supply growth (LOCKED: owned by the measurement team).
+# How datasets of this pack are registered and which designs fit how treatment was assigned.
+name: marketplace
+title: Marketplace supply growth
+kind: events
+dataset_prefix: cities
+description: >-
+  City-week panel: host funnel (brand searches, host-app installs, host applications, activated new hosts),
+  new-host quality (first booking within 60 days), international guest searches, and the brand-event calendar
+  (synthetic).
+grain: one row per city per week
+assignment: >-
+  Marketing chose a few large cities for brand events and picked the dates; every other city had no event.
+  Each city has a regulation regime: where hosts need a registration number, activation lags the application
+  by several weeks.
+roles:
+  unit: city_id
+  time: week
+  cohort: event_week
+  cluster: city_id
+  lag: activation_lag_wk
+  label: city_name
+  stratum: regulation
+  unit_noun: city
+  unit_plural: cities
+  period_noun: week
+segment_columns: []
+period_label_column: week_start
+designs: [synthetic_control, did_permutation, cluster_rct]
+plan_defaults: {unit: city_week, cluster: city_id}
+skill: measure-event-impact

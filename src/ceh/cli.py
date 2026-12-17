@@ -2,7 +2,8 @@
 here and only here: they need an interactive terminal and a typed name, and Claude Code
 hooks block the agent from invoking them.
 
-    ceh simulate --scenario rollout_waves     # admin: register a synthetic dataset
+    ceh simulate --scenario rollout_waves     # admin: register a synthetic seller dataset
+    ceh simulate --pack marketplace           # admin: register a synthetic city-week dataset (brand events)
     ceh plans | ceh status <plan_id> | ceh show <plan_id>
     ceh approve <plan_id>
     ceh confirm-health <plan_id>
@@ -40,10 +41,13 @@ def _print(obj) -> None:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="ceh", description="Causal experiment harness (human CLI)")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("simulate", help="admin: register a synthetic seller dataset")
-    s.add_argument("--scenario", default="rollout_waves", choices=["rollout_waves", "pretrend_violation"])
-    s.add_argument("--seed", type=int, default=7)
-    s.add_argument("--label", default="2026q4")
+    s = sub.add_parser("simulate", help="admin: register a synthetic dataset (sellers or marketplace cities)")
+    s.add_argument("--pack", default="gtm", choices=["gtm", "marketplace"])
+    s.add_argument("--scenario", default=None,
+                   help="gtm: rollout_waves | pretrend_violation; marketplace: brand_events | targeted_growth | "
+                        "slow_activation | null_events")
+    s.add_argument("--seed", type=int, default=None)
+    s.add_argument("--label", default=None)
     sub.add_parser("datasets")
     sub.add_parser("plans")
     for name in ("status", "show"):
@@ -73,11 +77,19 @@ def main(argv: list[str] | None = None) -> None:
 
     svc = Service()
     if args.cmd == "simulate":
-        from ceh.packs.gtm.simulator import SimConfig, simulate
+        if args.pack == "marketplace":
+            from ceh.packs.marketplace import simulator as sim
 
-        df, truth = simulate(SimConfig(scenario=args.scenario, seed=args.seed))
-        ds = svc.register_dataset(df, truth, label=args.label)
-        print(f"Registered dataset {ds} ({len(df):,} seller-quarters). Truth is sealed in {svc.sealed / ds}.")
+            scenario, seed, label, grain = args.scenario or "brand_events", 26, "2026h1", "city-weeks"
+        else:
+            from ceh.packs.gtm import simulator as sim
+
+            scenario, seed, label, grain = args.scenario or "rollout_waves", 7, "2026q4", "seller-quarters"
+        if scenario not in sim.SCENARIOS:
+            sys.exit(f"unknown scenario '{scenario}' for pack {args.pack}: {list(sim.SCENARIOS)}")
+        df, truth = sim.simulate(sim.SimConfig(scenario=scenario, seed=args.seed if args.seed is not None else seed))
+        ds = svc.register_dataset(df, truth, label=args.label or label, pack=args.pack)
+        print(f"Registered dataset {ds} ({len(df):,} {grain}). Truth is sealed in {svc.sealed / ds}.")
     elif args.cmd == "datasets":
         _print(svc.list_datasets())
     elif args.cmd == "plans":
@@ -142,9 +154,10 @@ def main(argv: list[str] | None = None) -> None:
     elif args.cmd == "conform":
         from ceh.harness import conformance
 
-        rows = conformance.run(args.sims)
+        rows = conformance.run(args.sims) + conformance.run_events(args.sims)
         power = conformance.violation_power(max(50, args.sims // 5))
-        md = conformance.to_markdown(rows, args.sims, conformance.naive_bias(50), power)
+        md = conformance.to_markdown(rows, args.sims, conformance.naive_bias(50), power,
+                                     events_extra=conformance.events_naive(50))
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(md)
         print(md)

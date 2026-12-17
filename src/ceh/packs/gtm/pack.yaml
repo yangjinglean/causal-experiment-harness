@@ -1,0 +1,15 @@
+# GTM pack: seller AI tools (LOCKED: owned by the measurement team).
+# How datasets of this pack are registered and which designs fit how treatment was assigned.
+name: gtm
+title: Seller AI tools
+kind: rollout
+dataset_prefix: sellers
+description: >-
+  Seller-quarter panel: CRM pipeline/bookings + AI assistant telemetry + enablement rollout schedule
+  (synthetic).
+roles: {unit: seller_id, time: q, cohort: access_q, cluster: manager_id, uptake: adopted}
+segment_columns: [tenure_band, segment]
+period_label_column: quarter
+designs: [staggered_rollout, cluster_rct, encouragement_iv, observational_adoption]
+plan_defaults: {unit: seller_quarter, cluster: manager_id}
+skill: measure-ai-impact

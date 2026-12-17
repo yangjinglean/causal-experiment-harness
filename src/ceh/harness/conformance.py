@@ -1,7 +1,8 @@
 """Conformance suite (LOCKED harness module): statistical acceptance tests for components.
 
 A component is trusted for decisions only if it passes these on simulated data with known truth.
-The suite runs the *registered* estimator and checks, the same code the MCP server runs. A passing run
+The suite runs the *registered* estimator and checks, the same code the MCP server runs. The marketplace
+suite (`run_events`) holds the event designs to the same thresholds. A passing run
 writes a certificate bound to the hash of `src/ceh/components/`; the service refuses to produce results
 if the component code changed since. Thresholds are fixed here, so an agent cannot pass by loosening
 them; it can only improve the component. No LLM is involved.
@@ -15,9 +16,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
+import ceh.components.checks
+import ceh.components.estimators
+import ceh.components.refuters  # noqa: F401  (registers the components under test)
 from ceh.harness.contracts import MeasurementPlan, Status
 from ceh.harness.designs import DESIGNS
-from ceh.harness.registry import CHECKS, ESTIMATORS, AnalysisContext
+from ceh.harness.registry import CHECKS, ESTIMATORS, REFUTERS, AnalysisContext
 from ceh.packs.gtm.simulator import SimConfig, simulate
 
 THRESHOLDS = {
@@ -96,6 +100,86 @@ def run(n_sims: int = 200) -> list[Row]:
     ]
 
 
+# ---------------------------------------------------------------- marketplace pack: event designs
+
+EVENT_DESIGNS = ("synthetic_control", "did_permutation")
+
+
+def _event_ctx(df, design: str) -> AnalysisContext:
+    from ceh.harness.service import load_catalog, load_pack
+
+    plan = MeasurementPlan(title="conformance", question="-", decision="-", dataset_id="sim", design=design,
+                           unit="city_week", cluster="city_id", primary_metric="new_hosts", owner="conformance",
+                           guardrail_waiver="conformance run", estimand="ATT_event", report_per_adopter=False)
+    return AnalysisContext(df=df, plan=plan, design=DESIGNS[design], catalog=load_catalog("marketplace"),
+                           roles=load_pack("marketplace")["roles"], cache={"primary_only": True})
+
+
+def _flagged(ctx: AnalysisContext) -> bool:
+    """The design's defences against business-chosen timing: pre-trend check FAIL or placebo-in-time fails."""
+    return (CHECKS["event_pretrends"](ctx).status == Status.FAIL
+            or not REFUTERS["placebo_in_time"](ctx).passed)
+
+
+def run_events(n_sims: int = 200) -> list[Row]:
+    """Same thresholds, on the marketplace simulator: few business-chosen cities, compliance lags, seasonality.
+    The violation is marketing picking cities that were already growing (targeted_growth)."""
+    from ceh.packs.marketplace import simulator as msim
+
+    T = THRESHOLDS
+    acc = {d: {"cov": [], "bias": [], "se": [], "null": [], "fa": [], "det": []} for d in EVENT_DESIGNS}
+    for s in range(n_sims):
+        df, truth = msim.simulate(msim.SimConfig(seed=60_000 + s))
+        tv = truth["new_hosts"]["att_per_treated_unit"]
+        df0, _ = msim.simulate(msim.SimConfig(scenario="null_events", seed=70_000 + s))
+        dfv, _ = msim.simulate(msim.SimConfig(scenario="targeted_growth", seed=80_000 + s))
+        for d in EVENT_DESIGNS:
+            a, est = acc[d], ESTIMATORS[DESIGNS[d].estimator]
+            ctx = _event_ctx(df, d)
+            pr = est(ctx)["primary"]
+            a["cov"].append(pr.ci_low <= tv <= pr.ci_high)
+            a["bias"].append(pr.estimate - tv)
+            a["se"].append(pr.se)
+            a["fa"].append(_flagged(ctx))
+            p0 = est(_event_ctx(df0, d))["primary"]
+            a["null"].append(not (p0.ci_low <= 0 <= p0.ci_high))
+            a["det"].append(_flagged(_event_ctx(dfv, d)))
+    rng = f"{T['coverage_min']:.2f}-{T['coverage_max']:.2f}"
+    rows = []
+    for d in EVENT_DESIGNS:
+        a = acc[d]
+        c, fp = float(np.mean(a["cov"])), float(np.mean(a["null"]))
+        b = abs(float(np.mean(a["bias"]))) / float(np.mean(a["se"]))
+        fal, dt = float(np.mean(a["fa"])), float(np.mean(a["det"]))
+        rows += [
+            Row(f"{d} (marketplace): 95% CI coverage of true effect", c, rng,
+                T["coverage_min"] <= c <= T["coverage_max"]),
+            Row(f"{d} (marketplace): abs(mean bias) / mean SE", b, f"<= {T['abs_bias_max_in_se']}",
+                b <= T["abs_bias_max_in_se"]),
+            Row(f"{d} (marketplace): false-positive rate when true effect = 0", fp,
+                f"<= {T['null_false_positive_max']}", fp <= T["null_false_positive_max"]),
+            Row(f"{d} (marketplace): pre-trend check or placebo-in-time flags clean events", fal,
+                f"<= {T['pretrend_false_alarm_max']}", fal <= T["pretrend_false_alarm_max"]),
+            Row(f"{d} (marketplace): flags events placed in already-growing cities", dt,
+                f">= {T['pretrend_detection_min']}", dt >= T["pretrend_detection_min"]),
+        ]
+    return rows
+
+
+def events_naive(n_sims: int = 50) -> dict[str, float]:
+    """For the write-up: the naive after-vs-before change in event cities vs the true relative effect."""
+    from ceh.packs.marketplace import simulator as msim
+
+    naive, true = [], []
+    for s in range(n_sims):
+        df, truth = msim.simulate(msim.SimConfig(seed=90_000 + s))
+        ctx = _event_ctx(df, "synthetic_control")
+        ctx.cache.pop("primary_only")
+        naive.append(ESTIMATORS["synthetic_control"](ctx)["naive"]["relative_pct"])
+        true.append(truth["new_hosts"]["relative_pct"])
+    return {"mean_naive_pct": float(np.mean(naive)), "mean_true_pct": float(np.mean(true))}
+
+
 def violation_power(n_sims: int = 100, momenta: tuple[float, ...] = (0.01, 0.02, 0.03, 0.05)) -> list[dict]:
     """Informational: how often the pre-trend check catches smaller violations, and how biased the
     estimate is when it does not. Pre-trend tests are weak evidence; the design also relies on the
@@ -123,7 +207,8 @@ def naive_bias(n_sims: int = 50) -> dict[str, float]:
     return {"mean_naive_over_true_per_adopter": float(np.mean(ratios))}
 
 
-def to_markdown(rows: list[Row], n_sims: int, extra: dict[str, float], power: list[dict] | None = None) -> str:
+def to_markdown(rows: list[Row], n_sims: int, extra: dict[str, float], power: list[dict] | None = None,
+                events_extra: dict[str, float] | None = None) -> str:
     L = [f"# Conformance results ({n_sims} simulated datasets per test)", "",
          ("Generated by `ceh conform`. It runs the registered estimator and checks (the same code the MCP "
           "server runs). Thresholds live in `src/ceh/harness/conformance.py` (locked). A passing run certifies "
@@ -133,6 +218,10 @@ def to_markdown(rows: list[Row], n_sims: int, extra: dict[str, float], power: li
         L.append(f"| {r.test} | {r.value:.3f} | {r.threshold} | {'PASS' if r.passed else '**FAIL**'} |")
     naive = extra["mean_naive_over_true_per_adopter"]
     L += ["", f"Naive adopter-vs-non-adopter gap is on average **{naive:.1f}x** the true per-adopter effect.", ""]
+    if events_extra:
+        L += [(f"Marketplace: the naive after-vs-before change in event cities averages "
+               f"**{events_extra['mean_naive_pct']:+.1f}%** against a true effect of "
+               f"**{events_extra['mean_true_pct']:+.1f}%** (season and market growth)."), ""]
     if power:
         L += ["## How sensitive is the pre-trend check? (informational)", "",
               ("Teams in the first wave get extra quarterly growth of `momentum` (log points) before access. "

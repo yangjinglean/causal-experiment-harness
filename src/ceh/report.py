@@ -31,6 +31,10 @@ def assess(rec: PlanRecord) -> dict[str, Any]:
 
 def render(rec: PlanRecord, catalog: dict[str, MetricSpec], design: DesignSpec, meta: dict,
            ledger: list[dict], siblings: list[dict] | None = None) -> str:
+    if "by_unit" in rec.estimates:  # event designs (a few business-chosen units) have their own readout
+        from ceh.report_events import render_events
+
+        return render_events(rec, catalog, design, meta, ledger, siblings=siblings)
     p, est = rec.plan, rec.estimates
     prim = est["primary"]
     a = assess(rec)

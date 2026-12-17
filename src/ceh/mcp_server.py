@@ -11,18 +11,20 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
-from ceh.harness.contracts import Guardrail, ROIInputs, State
+from ceh.harness.contracts import CostInputs, EventWindow, Guardrail, ROIInputs, State
 from ceh.harness.designs import DESIGNS
 from ceh.harness.designs import recommend_design as _recommend
 from ceh.harness.lifecycle import GateError
 from ceh.harness.rules import ContractViolation
 from ceh.harness.service import Service
 
-INSTRUCTIONS = """Causal experiment harness for measuring AI-tool impact on sellers.
+INSTRUCTIONS = """Causal experiment harness for measuring the impact of GTM initiatives: AI tools for sellers
+(gtm pack) and marketing events in cities (marketplace pack).
 Rules the platform enforces: plans are pre-registered contracts; the owner approves them and confirms
 the health review in their terminal (you cannot); effects stay locked until state HEALTHY; activity
 metrics can never be primary; every number you report must be quoted from tool output, never computed
-by you. Use the measure-ai-impact skill for the workflow."""
+by you. Each dataset belongs to a pack: read its metric catalog with get_metric_catalog(dataset_id).
+Workflow skills: measure-ai-impact (sellers) and measure-event-impact (events in cities)."""
 
 mcp = MCPServer("ceh", instructions=INSTRUCTIONS)
 _svc: Service | None = None
@@ -56,9 +58,15 @@ def _guard(action: str, plan_id: str | None, fn, *a, **kw) -> Any:
 
 
 @mcp.tool()
-def get_metric_catalog() -> dict[str, Any]:
-    """Certified GTM metrics with tier (business/surrogate/activity/quality/control), unit and maturity lag."""
-    return {m.name: m.model_dump(mode="json") for m in svc().catalog.values()}
+def get_metric_catalog(dataset_id: str | None = None) -> dict[str, Any]:
+    """Certified metrics with tier (business/surrogate/activity/quality/control), unit, aggregation and lags.
+    Pass the dataset_id: each dataset's pack has its own catalog (default: the seller AI-tools catalog)."""
+    if dataset_id is None:
+        return {m.name: m.model_dump(mode="json") for m in svc().catalog.values()}
+    cat = _guard("get_metric_catalog", None, svc().catalog_for, dataset_id)
+    if isinstance(cat, dict) and cat.get("blocked"):
+        return cat
+    return {m.name: m.model_dump(mode="json") for m in cat.values()}
 
 
 @mcp.tool()
@@ -70,11 +78,13 @@ def list_designs() -> dict[str, Any]:
 @mcp.tool()
 def recommend_design(
     assignment: Literal["phased_rollout_by_team", "randomized_by_team", "randomized_nudge",
-                        "voluntary_opt_in_all_at_once", "not_sure"],
+                        "voluntary_opt_in_all_at_once", "events_in_chosen_units", "not_sure"],
     has_later_or_never_treated_teams: bool,
     pre_periods_available: int,
 ) -> dict[str, Any]:
-    """Deterministic design choice from HOW access to the AI tool was assigned. Ask the user first."""
+    """Deterministic design choice from HOW treatment was assigned. Ask the user first.
+    For events the business placed in a few units (e.g. cities), use events_in_chosen_units and set
+    has_later_or_never_treated_teams to whether some units had no event."""
     return _recommend(assignment, has_later_or_never_treated_teams, pre_periods_available)
 
 
@@ -103,17 +113,25 @@ def draft_plan(
     guardrails: list[Guardrail] | None = None,
     guardrail_waiver: str | None = None,
     segments: list[str] | None = None,
-    report_per_adopter: bool = True,
+    report_per_adopter: bool | None = None,
     alpha: float = 0.05,
     roi: ROIInputs | None = None,
+    window: EventWindow | None = None,
+    cost: CostInputs | None = None,
 ) -> dict[str, Any]:
-    """Pre-register a measurement plan. Contract rules are enforced; violations come back as blocked."""
+    """Pre-register a measurement plan. Contract rules are enforced; violations come back as blocked.
+    Seller rollouts: optional roi inputs; report_per_adopter defaults to the design (true for staggered_rollout).
+    Event designs: optional window (pre/anticipation/response periods, lag multiplier; defaults 26/2/6/2) and
+    cost (cost per event unit and a benchmark cost per INCREMENTAL outcome). Unit, cluster and estimand
+    follow from the dataset and design."""
+    dump = lambda x: x.model_dump() if hasattr(x, "model_dump") else x
     plan = dict(title=title, question=question, decision=decision, dataset_id=dataset_id, design=design,
                 primary_metric=primary_metric, owner=owner, secondary_metrics=secondary_metrics or [],
-                guardrails=[g.model_dump() if hasattr(g, "model_dump") else g for g in (guardrails or [])],
-                guardrail_waiver=guardrail_waiver, segments=segments or [],
-                report_per_adopter=report_per_adopter, alpha=alpha,
-                roi=roi.model_dump() if hasattr(roi, "model_dump") else roi)
+                guardrails=[dump(g) for g in (guardrails or [])],
+                guardrail_waiver=guardrail_waiver, segments=segments or [], alpha=alpha, roi=dump(roi))
+    for k, v in (("report_per_adopter", report_per_adopter), ("window", dump(window)), ("cost", dump(cost))):
+        if v is not None:
+            plan[k] = v
     rec = _guard("draft_plan", None, svc().draft_plan, plan)
     if isinstance(rec, dict):
         return rec
@@ -143,7 +161,7 @@ def plan_status(plan_id: str) -> dict[str, Any]:
 
 @mcp.tool()
 def run_health_checks(plan_id: str) -> dict[str, Any]:
-    """Run the design's required checks (balance, rollout support, pre-trends, maturity, first stage).
+    """Run the design's required checks (data completeness, support, pre-trends or pre-event fit, maturity).
     Returns health only, never effects. Lists untestable assumptions the owner must confirm."""
     return _guard("run_checks", plan_id, svc().run_checks, plan_id)
 
@@ -156,7 +174,8 @@ def estimate_effects(plan_id: str) -> dict[str, Any]:
 
 @mcp.tool()
 def run_refutations(plan_id: str) -> dict[str, Any]:
-    """Placebo rollout timing and negative-control outcome. Required before the report."""
+    """The design's refutations (placebo timing, negative-control outcome, leave-one-out). Required before
+    the report."""
     res = _guard("refute", plan_id, svc().refute, plan_id)
     return res if isinstance(res, dict) else {"refutations": res, **svc().status(plan_id)}
 

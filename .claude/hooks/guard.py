@@ -27,7 +27,8 @@ import os
 import re
 import sys
 
-LOCKED = ("src/ceh/harness/", "src/ceh/packs/gtm/catalog.yaml", "tests/locked/")
+LOCKED = ("src/ceh/harness/", "src/ceh/packs/gtm/catalog.yaml", "src/ceh/packs/gtm/pack.yaml",
+          "src/ceh/packs/marketplace/catalog.yaml", "src/ceh/packs/marketplace/pack.yaml", "tests/locked/")
 ALWAYS_LOCKED = (".claude/", ".mcp.json", "CLAUDE.md")
 HUMAN_CMDS = re.compile(
     r"\bceh\b.*\b(approve|confirm-health|override|decide|truth|simulate|mode|init-owner)\b")
